@@ -1,0 +1,5 @@
+## Append samples of your project ##
+resources:
+- fleet_v1alpha1_fleetcluster.yaml
+- fleet_v1alpha1_rollout.yaml
+# +kubebuilder:scaffold:manifestskustomizesamples
