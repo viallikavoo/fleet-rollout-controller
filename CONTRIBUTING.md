@@ -27,9 +27,15 @@ Run the review by hand if the hook did not fire: `make review PR=<number>`.
 | Sensitive | `.github/`, `config/`, `Dockerfile`, `scripts/`, `.claude/`, `AGENTS.md`, `REVIEW.md`, `docs/adr/`, `docs/design.md` | Line by line |
 
 ## Review rounds
-- At most 3 agent review rounds per PR. After that the human decides.
+- At most 3 agent review rounds per PR. After that the human decides, and can allow one more with `MAX_ROUNDS=4 make review PR=<number>`.
 - Only Important findings block.
 - A finding that comes back twice becomes a test, a lint rule or a line in `REVIEW.md`.
+
+## Limits of the review script
+Kept simple on purpose, for a single maintainer.
+- Every run is one round, even for a commit that was already reviewed.
+- A push that arrives while a review is running is not picked up. Run `make review` again.
+- Only reviews posted by the repo owner's account count as rounds.
 
 ## Limits of this setup
 Everything runs under one GitHub account. Agent reviews are posted from that account and labelled as agent reviews. This is a human-controlled workflow, not independent approval.
