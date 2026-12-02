@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -171,6 +172,14 @@ var _ = Describe("Manager", Ordered, func() {
 				g.Expect(output).To(Equal("Running"), "Incorrect controller-manager pod status")
 			}
 			Eventually(verifyControllerUp).Should(Succeed())
+		})
+
+		It("should log JSON on stdout", func() {
+			cmd := exec.Command("kubectl", "logs", controllerPodName, "-n", namespace)
+			out, err := utils.Run(cmd)
+			Expect(err).NotTo(HaveOccurred())
+			first := strings.SplitN(strings.TrimSpace(out), "\n", 2)[0]
+			Expect(json.Valid([]byte(first))).To(BeTrue(), "first log line is not JSON: %s", first)
 		})
 
 		It("should ensure the metrics endpoint is serving metrics", func() {

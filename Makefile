@@ -1,3 +1,6 @@
+# Build with the Go release the scaffold and linter support, locally and in CI.
+export GOTOOLCHAIN ?= go1.26.11
+
 # Image URL to use all building/pushing image targets
 IMG ?= controller:latest
 # YEAR defines the year value used for substituting the YEAR placeholder in the boilerplate header.
@@ -261,7 +264,13 @@ $(shell go list -m -f '{{if .Replace}}{{.Replace.Version}}{{else}}{{.Version}}{{
 endef
 
 # --- repo targets ---
-.PHONY: ci review
+.PHONY: ci review deploy-dry-run
+
+# Server-side dry-run of the full install against the current cluster.
+# The namespace is created for real first: a dry-run namespace does not exist for the objects in it.
+deploy-dry-run: manifests kustomize
+	"$(KUBECTL)" create namespace fleet-rollout-controller-system --dry-run=client -o yaml | "$(KUBECTL)" apply -f -
+	"$(KUSTOMIZE)" build config/default | "$(KUBECTL)" apply --dry-run=server -f -
 
 # All local checks. CI runs the same.
 ci: lint test

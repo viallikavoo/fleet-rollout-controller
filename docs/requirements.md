@@ -5,13 +5,13 @@ From the case brief. Status is updated by the PR that delivers the item.
 ## Deliverables and constraints
 | ID | Requirement | Met by | Status |
 |---|---|---|---|
-| C1 | Any language and tooling | Go, kubebuilder | open |
+| C1 | Any language and tooling | Go, kubebuilder | done |
 | C2 | Architecture diagram | `docs/design.md` | open |
 | C3 | Design document, max 3 pages (diagram included) | `docs/design.md` | open |
 | C4 | Working prototype of one part | Rollout controller | open |
-| C5 | Prototype logs to STDOUT | JSON logs | open |
-| C6 | Prototype exposes metrics | `/metrics` | open |
-| C7 | Workflow to test, build and deploy (dry-run) | `.github/workflows/` | open |
+| C5 | Prototype logs to STDOUT | JSON logs, checked by the end-to-end test | done |
+| C6 | Prototype exposes metrics | `/metrics`, checked by the end-to-end test; custom metrics to come | partly |
+| C7 | Workflow to test, build and deploy (dry-run) | `.github/workflows/ci.yml` | done |
 | C8 | Branching strategy | `CONTRIBUTING.md` | done |
 | C9 | Code and git history for discussion | Squash commits + PRs | ongoing |
 | C10 | Clear how it works in practice without real infrastructure | Simulator-to-production mapping in the design | open |

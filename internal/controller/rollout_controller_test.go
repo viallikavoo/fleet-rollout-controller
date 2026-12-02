@@ -54,7 +54,7 @@ var _ = Describe("Rollout Controller", func() {
 						Name:      resourceName,
 						Namespace: resourceNamespace,
 					},
-					// TODO(user): Specify other spec details if needed.
+					Spec: fleetv1alpha1.RolloutSpec{TargetVersion: "1.5.0"},
 				}
 				Expect(k8sClient.Create(ctx, resource)).To(Succeed())
 			}
