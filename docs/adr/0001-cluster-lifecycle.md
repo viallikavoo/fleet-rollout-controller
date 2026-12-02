@@ -13,11 +13,13 @@ Status: accepted, 2 Dec 2026
 - **Immutable rules:** nodes are never patched in place. Every change is a new golden image. Nodes are replaced, not repaired. No SSH in normal operation. Drifted nodes are replaced.
 
 ## Lifecycle tooling
-| Option | R | S | V | Sec | D2 | Total |
+*Scored 1 to 5, higher is better. Total out of 25.*
+
+| Option | Resiliency | Mgmt-plane scale | Visibility | Security | Day-2 | Total |
 |---|---|---|---|---|---|---|
-| **OpenTofu foundation + Cluster API** | 4 | 4 | 4 | 4 | 4 | 20 |
-| Terraform/OpenTofu only | 2 | 2 | 3 | 3 | 3 | 13 |
-| Separate tools per side | 3 | 3 | 2 | 2 | 2 | 12 |
+| **OpenTofu foundation + Cluster API** | 4 | 4 | 4 | 4 | 4 | 20 / 25 |
+| Terraform/OpenTofu only | 2 | 2 | 3 | 3 | 3 | 13 / 25 |
+| Separate tools per side | 3 | 3 | 2 | 2 | 2 | 12 / 25 |
 
 Cluster API reconciles continuously, works on every cluster in parallel and rolls nodes inside each cluster. Terraform acts only when run and takes one apply per state.
 
@@ -30,7 +32,7 @@ Cluster API reconciles continuously, works on every cluster in parallel and roll
 | Talos + Omni | In-place upgrades with rollback. A second lifecycle tool and a commercial per-core licence. |
 | SL Micro + RKE2 | Documented. Needs a subscription and a different Kubernetes distribution. |
 
-Cluster API has no in-place OS upgrade today, so a node upgrade reinstalls the server with any OS.
+With these providers a node upgrade reinstalls the server. Cluster API's in-place update hooks are alpha and need an update extension that nobody ships for the OS, so this holds for the other options too unless we write one.
 
 ## Consequences
 - An OS image pipeline to maintain.
