@@ -59,7 +59,8 @@ fi
 # Earlier rounds: only reviews posted by the repo owner's account count.
 earlier=$(gh api "repos/$repo/pulls/$pr/reviews" --paginate \
   --jq ".[] | select(.user.login == \"$owner\") | .body")
-rounds=$(grep -c 'agent-review round=' <<<"$earlier" || true)
+# Count only real marker lines, not findings that quote the marker text.
+rounds=$(grep -c '^<!-- agent-review round=' <<<"$earlier" || true)
 round=$((rounds + 1))
 if [ "$round" -gt "$MAX_ROUNDS" ]; then
   status failure "$MAX_ROUNDS rounds used: human decision needed"
