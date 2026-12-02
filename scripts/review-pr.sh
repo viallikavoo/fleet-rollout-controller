@@ -28,6 +28,22 @@ status() { # state, description
     -f state="$1" -f context="$CONTEXT" -f description="$2" >/dev/null
 }
 
+# PR labels show where the PR is: with the agent, or ready for the human.
+gh label create agent-review --color FBCA04 --description "Agent review running or findings open" --force >/dev/null
+gh label create ready-for-human-review --color 0E8A16 --description "Agent review passed; human reads and merges" --force >/dev/null
+gh label create needs-human-decision --color D93F0B --description "Review rounds used up; human decides" --force >/dev/null
+label() { # label to set; the other two are removed
+  local all="agent-review ready-for-human-review needs-human-decision" l
+  for l in $all; do
+    if [ "$l" = "$1" ]; then gh pr edit "$pr" --add-label "$l" >/dev/null
+    else gh pr edit "$pr" --remove-label "$l" >/dev/null 2>&1 || true; fi
+  done
+}
+section() { # text of a "## <name>" section of the PR body, without HTML comments
+  gh pr view "$pr" --json body --jq .body | awk -v h="## $1" '$0==h{f=1;next} /^## /{f=0} f' |
+    sed 's/<!--.*-->//' | grep -v '^[[:space:]]*$' || true
+}
+
 # One review per PR at a time. The lock is in the shared git dir so it also
 # works from a linked worktree.
 gitdir=$(cd "$(git rev-parse --git-common-dir)" && pwd)
@@ -64,11 +80,13 @@ rounds=$(grep -c '^<!-- agent-review round=' <<<"$earlier" || true)
 round=$((rounds + 1))
 if [ "$round" -gt "$MAX_ROUNDS" ]; then
   status failure "$MAX_ROUNDS rounds used: human decision needed"
+  label needs-human-decision
   echo "PR #$pr has used $MAX_ROUNDS review rounds; the human decides" >&2
   exit 1
 fi
 
 status pending "round $round running"
+label agent-review
 
 git fetch -q origin "$base" "pull/$pr/head"
 git worktree add -q --detach "$work" "$head"
@@ -93,17 +111,49 @@ if [ -z "$verdict" ]; then
   exit 1
 fi
 
+# Signals the human uses to decide (shown at the end of the review).
+files=$(git diff --name-only "origin/$base...HEAD")
+if grep -qE '^(\.github/|\.claude/|scripts/|config/|Dockerfile|AGENTS\.md|REVIEW\.md|docs/adr/|docs/design\.md)' <<<"$files"; then
+  tier="🔴 Sensitive: read line by line"
+elif ! grep -qvE '\.md$' <<<"$files"; then
+  tier="🟢 Low: skim"
+else
+  tier="🟡 Standard: read the diff and evidence"
+fi
+size=$(git diff --shortstat "origin/$base...HEAD" | sed 's/^ *//')
+important=$(grep -c '^- \[Important\]' "$out" || true)
+yes_no() { if [ -n "$1" ]; then echo "🟢 present"; else echo "🔴 missing"; fi; }
+questions=$(section "Assumptions and questions")
+if [ -z "$questions" ] || grep -qix 'none\.\?' <<<"$questions"; then questions="🟢 none"; else questions="🟡 yes, see the PR description"; fi
+ci=$(gh api "repos/$repo/commits/$head/check-runs" --jq '.check_runs[] | select(.name=="ci") | .conclusion // .status' | head -1)
+case "$ci" in success) ci="🟢 passed" ;; failure) ci="🔴 failed" ;; *) ci="⚪ not finished" ;; esac
+if [ "$verdict" = "VERDICT: PASS" ]; then mark="🟢 PASS"; else mark="🔴 FAIL ($important Important)"; fi
+
 body=$(mktemp)
 {
-  echo "**[agent review, round $round]** commit \`${head:0:7}\`"
+  echo "## $mark · agent review, round $round · \`${head:0:7}\`"
   echo "<!-- agent-review round=$round sha=$head -->"
   echo
-  cat "$out"
+  sed -e 's/^- \[Important\]/- 🔴 **Important**/' -e 's/^- \[Nit\]/- 🟡 **Nit**/' \
+    -e 's/^- \[Pre-existing\]/- ⚪ **Pre-existing**/' -e '/^VERDICT: /d' "$out"
+  echo
+  echo "### For the human"
+  echo "| Signal | |"
+  echo "|---|---|"
+  echo "| Agent verdict | $mark |"
+  echo "| Risk tier | $tier |"
+  echo "| Size | $size |"
+  echo "| Evidence in the PR | $(yes_no "$(section Evidence)") |"
+  echo "| How to revert | $(yes_no "$(section "How to revert")") |"
+  echo "| Questions from the builder | $questions |"
+  echo "| CI | $ci |"
+  echo "| Review round | $round of $MAX_ROUNDS |"
 } >"$body"
 gh pr review "$pr" --repo "$repo" --comment --body-file "$body"
 
 if [ "$verdict" = "VERDICT: PASS" ]; then
   status success "round $round: no Important findings"
+  label ready-for-human-review
 else
   status failure "round $round: Important findings open"
 fi

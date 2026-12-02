@@ -17,6 +17,8 @@ Trunk-based development.
 6. Two required checks must be green on the latest commit: `ci` and `agent-review`.
 7. The human reads the change (depth by risk, below) and merges.
 
+PR labels show the state: `agent-review` (review running or findings open), `ready-for-human-review` (agent passed; human reads and merges), `needs-human-decision` (rounds used up). Each agent review ends with a "For the human" table: verdict, risk tier, size, evidence, how to revert, open questions, CI.
+
 Run the review by hand if the hook did not fire: `make review PR=<number>`.
 
 ## Risk tiers
