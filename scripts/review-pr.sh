@@ -126,7 +126,7 @@ yes_no() { if [ -n "$1" ]; then echo "🟢 present"; else echo "🔴 missing"; f
 questions=$(section "Assumptions and questions")
 if [ -z "$questions" ] || grep -qix 'none\.\?' <<<"$questions"; then questions="🟢 none"; else questions="🟡 yes, see the PR description"; fi
 ci=$(gh api "repos/$repo/commits/$head/check-runs" --jq '.check_runs[] | select(.name=="ci") | .conclusion // .status' | head -1)
-case "$ci" in success) ci="🟢 passed" ;; failure) ci="🔴 failed" ;; *) ci="⚪ not finished" ;; esac
+case "$ci" in success) ci="🟢 passed" ;; ""|queued|in_progress|pending) ci="⚪ not finished" ;; *) ci="🔴 $ci" ;; esac
 if [ "$verdict" = "VERDICT: PASS" ]; then mark="🟢 PASS"; else mark="🔴 FAIL ($important Important)"; fi
 
 body=$(mktemp)
@@ -156,5 +156,6 @@ if [ "$verdict" = "VERDICT: PASS" ]; then
   label ready-for-human-review
 else
   status failure "round $round: Important findings open"
+  if [ "$round" -ge "$MAX_ROUNDS" ]; then label needs-human-decision; fi
 fi
 echo "$verdict"
