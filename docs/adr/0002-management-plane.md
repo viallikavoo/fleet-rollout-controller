@@ -13,13 +13,15 @@ Cluster API and delivery tooling run in management clusters. If one is down, its
 - **Deletion protection:** an admission policy rejects deletes of Cluster objects and their namespaces unless explicitly annotated. No human delete rights. Argo CD pruning is off for cluster objects. Decommission is a two-step reviewed change.
 
 ## Options
-| Option | R | S | V | Sec | D2 | Total |
+*Scored 1 to 5, higher is better. Total out of 25.*
+
+| Option | Resiliency | Mgmt-plane scale | Visibility | Security | Day-2 | Total |
 |---|---|---|---|---|---|---|
-| One central | 1 | 1 | 5 | 2 | 3 | 12 |
-| Two (on-prem, cloud) | 2 | 2 | 4 | 2 | 3 | 13 |
-| Three regional | 3 | 3 | 3 | 3 | 3 | 15 |
-| Six (data centers paired) | 4 | 4 | 3 | 4 | 3 | 18 |
-| **Nine (one per site)** | 5 | 5 | 2 | 4 | 3 | 19 |
+| One central | 1 | 1 | 5 | 2 | 3 | 12 / 25 |
+| Two (on-prem, cloud) | 2 | 2 | 4 | 2 | 3 | 13 / 25 |
+| Three regional | 3 | 3 | 3 | 3 | 3 | 15 / 25 |
+| Six (data centers paired) | 4 | 4 | 3 | 4 | 3 | 18 / 25 |
+| **Nine (one per site)** | 5 | 5 | 2 | 4 | 3 | 19 / 25 |
 
 Nine wins on blast radius (one site) and scale (add a cell). Each on-prem cell sits next to the servers it provisions. Six is cheaper but makes a cell depend on a link between two data centers.
 
