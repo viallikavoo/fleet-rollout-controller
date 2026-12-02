@@ -15,7 +15,7 @@ Two resource kinds:
 | Kind | Holds |
 |---|---|
 | `FleetCluster` | One record per cluster. Spec: site, provider, ring, desired version. Status: observed version, healthy, last seen, phase. |
-| `Rollout` | Spec: target version, rings, soak time, failure budget, in-flight limit, deadline, paused. Status: current ring, counts per phase, halted and why. |
+| `Rollout` | Spec: target version, whether the change can be rolled back, soak time, failure budget, in-flight limit, deadline, paused. Status: current ring, counts per phase, halted and why. |
 
 How it works:
 - All decisions are in one function, `Plan(state, now)`. It makes no Kubernetes calls and takes the clock as input, so it is tested with a table of cases.
@@ -39,11 +39,11 @@ Each is a test and is asserted by the demo.
 1. A ring starts only after the previous ring has soaked with fresh health.
 2. No more clusters upgrade at once than the in-flight limit.
 3. When failures reach the budget the rollout halts and assignments that have not started are withdrawn.
-4. An unreachable cluster is parked, the ring continues, and the cluster catches up when it returns.
+4. A cluster that is unreachable before it is assigned is parked, the ring continues, and the cluster catches up when it returns. A cluster that goes silent after it was assigned blocks its ring, and counts as a failure after a set time.
 5. After a halt, a returning cluster gets nothing new.
 6. A controller restart in the middle of a rollout continues from the recorded status; the soak timer is kept.
 7. Stale health blocks progress.
-8. Rollback assigns the previous version to the clusters that got the new one.
+8. For add-ons, policies and apps, rollback assigns the previous version to the clusters that got the new one. A Kubernetes version rollout has no rollback: it halts and waits for a fixed version (ADR 0003).
 9. A passed deadline shows in status and metrics.
 
 ## Operations and signals
