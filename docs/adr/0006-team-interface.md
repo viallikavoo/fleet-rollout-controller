@@ -20,7 +20,7 @@ failover: warm                   # warm, ready, or none (default)
 ```
 
 - The platform adds deployments, autoscaling, routing, identity, telemetry and alerts.
-- Placement and the failover tier come from the file's intent (ADR 0005, proposed in a separate PR).
+- Placement and the failover tier come from the file's intent ([ADR 0005](0005-placement-burst-failover.md)).
 - Teams see status on the fleet dashboard and in their cell's Argo CD.
 - Teams state needs, never places. They do not name a cluster, site, region or provider. Needs they can state: capacity class, data location, data residency, latency. The platform turns needs into a location and can move a workload later without the team changing its file. A real exception goes through the platform team.
 
