@@ -59,8 +59,11 @@ Exposure: 1 cluster of 300. If the fault only shows during soak, exposure is rin
 ## 3. Twelve on-prem clusters unreachable
 Unreachable means the global layer cannot see them. Their workloads keep running (assumption A7).
 
-- The controller parks them. Parked is not failed: it does not use the failure budget and does not block the ring.
-- The rollout continues with the other clusters.
+Two cases, depending on when a cluster became unreachable:
+- **Not yet assigned the new version:** the controller parks it. Parked is not failed: it does not use the failure budget and does not block the ring. The rollout continues with the other clusters.
+- **Already assigned, upgrading or in soak:** its health is unknown, so it cannot count as healthy. Its ring does not complete until the cluster reports again. If it stays silent past a set time it counts as a failure.
+
+For parked clusters:
 - When a cluster returns it gets the current assignment and upgrades, within the in-flight limit.
 - After a halt, a returning cluster gets nothing new.
 - Parked clusters count against the deadline. The inventory shows them as overdue.
