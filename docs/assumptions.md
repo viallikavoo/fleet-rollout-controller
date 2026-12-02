@@ -1,0 +1,16 @@
+# Assumptions
+
+Confirmed by the owner on 2 Dec 2026. The case says: "make a reasonable assumption and be ready to explain it."
+
+| ID | Assumption | Value |
+|---|---|---|
+| A1 | Public cloud | AWS only, plus on-prem |
+| A2 | "A small share of clusters" | At most 5% = 15 clusters, counted cumulatively |
+| A3 | The 14 days | Calendar days, no change freeze |
+| A4 | Upgrade time per cluster | Control plane and nodes in 6 hours or less |
+| A5 | Spare capacity | Each site can drain one cluster's nodes in turn without losing service |
+| A6 | Starting state | All clusters on a supported version, at most one minor behind |
+| A7 | "Unreachable" | The management plane cannot see the cluster. Its workloads keep running. Outage length unknown. |
+| A8 | Health signal | Each cluster reports version and health; treated as stale after a set time |
+| A9 | Shared services | Git, registry and identity are reachable from every site, with a local cache on-prem |
+| A10 | Infrastructure | None provisioned. The fleet is simulated. |

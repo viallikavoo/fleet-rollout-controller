@@ -1,0 +1,10 @@
+# Sensitive paths: read line by line before merging.
+/.github/      @viallikavoo
+/.claude/      @viallikavoo
+/scripts/      @viallikavoo
+/config/       @viallikavoo
+/Dockerfile    @viallikavoo
+/AGENTS.md     @viallikavoo
+/REVIEW.md     @viallikavoo
+/docs/adr/     @viallikavoo
+/docs/design.md @viallikavoo
