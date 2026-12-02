@@ -31,16 +31,14 @@ Patterns: new clusters are registered in Argo CD automatically with their labels
 
 ## Rollout, halt, rollback
 The controller hands the version to clusters individually, in ring order:
-- **In-flight limit:** only a set number of clusters upgrade at once, per ring and per site.
-- **Exposure limit:** at most 5% of the fleet (15 clusters, assumption A2) may have a new version before two soak periods have passed. Ring 0 is 3 clusters, ring 1 is 12.
+- **In-flight limit:** a fixed number of clusters upgrade at once. The default is one. It is a setting of the rollout.
+- **Exposure limit:** the first two rings are 3 and 12 clusters, 5% of the fleet together (assumption A2). No other cluster is assigned the version until both rings have soaked healthy. A fault that only shows after both soaks is contained by the failure budget and the in-flight limit, not by the 5% cap.
 - **Soak:** a ring must stay healthy for its soak time before the next ring starts.
 - **Fresh health:** stale health reports block progress.
-- **Failure budget:** once failures reach the budget, the controller assigns nothing more. Clusters that were not yet assigned never get the version. Worst case exposure is the budget plus the upgrades in flight.
-- **Halt:** stop assigning. Backstop: a deny sync window on every Argo CD project.
+- **Failure budget:** once failures reach the budget, the rollout halts.
+- **Halt:** the controller assigns nothing more and withdraws every assignment that has not started. Those clusters stay on the old version. Upgrades already running finish; the in-flight limit keeps that number small. Backstop: a deny sync window on every Argo CD project.
 - **Rollback:** assign the previous version to the clusters that got the new one (add-ons, policies, apps). Kubernetes versions do not roll back: roll forward or replace.
-- **Cut-off clusters** are skipped and get the current assignment when they return. After a halt that is the old version.
-
-Pace can adapt (later option): start one cluster at a time and raise the in-flight limit once a set number of clusters have passed without failures, so the bulk of a ring moves faster. A failure drops the pace back or halts.
+- **Cut-off clusters** are skipped. One that was assigned but had not started loses the assignment on halt, so it returns to the old version.
 
 Rejected:
 - One version pointer per ring: every cluster in the ring may start at once, so a rollout cannot be stopped inside a ring.
