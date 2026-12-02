@@ -21,24 +21,44 @@ status() { # state, description
     -f state="$1" -f context="$CONTEXT" -f description="$2" >/dev/null
 }
 
-# One review per PR at a time.
-lock="$root/.git/review-pr-$pr.lock"
+# Earlier rounds are marked in the review body.
+marks=$(gh api "repos/$repo/pulls/$pr/reviews" --paginate --jq '.[].body' | grep -o 'agent-review round=[0-9]* sha=[0-9a-f]*' || true)
+
+# A commit is reviewed once. Repeated triggers do not use up rounds.
+if grep -q "sha=$head" <<<"$marks"; then
+  echo "commit ${head:0:7} of PR #$pr already has an agent review"
+  exit 0
+fi
+
+# One review per PR at a time. The lock lives in the shared git dir, so it
+# also works when this script is run from a linked worktree.
+gitdir=$(cd "$(git rev-parse --git-common-dir)" && pwd)
+lock="$gitdir/review-pr-$pr.lock"
 if ! mkdir "$lock" 2>/dev/null; then
-  echo "a review of PR #$pr is already running" >&2
-  exit 1
+  echo "a review of PR #$pr is already running; it re-checks the head when it finishes" >&2
+  exit 0
 fi
 
 work="$(dirname "$root")/$(basename "$root")-review-pr$pr"
 out=$(mktemp)
+created=0
 cleanup() {
-  git worktree remove --force "$work" >/dev/null 2>&1 || true
+  # Only remove the worktree this run created.
+  if [ "$created" = 1 ]; then
+    git -C "$root" worktree remove --force "$work" >/dev/null 2>&1 || true
+  fi
   rmdir "$lock" 2>/dev/null || true
 }
 trap 'status failure "review did not complete"; cleanup' ERR
 trap cleanup EXIT
 
-# Earlier rounds are marked in the review body.
-rounds=$(gh api "repos/$repo/pulls/$pr/reviews" --paginate --jq '.[].body' | grep -c 'agent-review round=' || true)
+if [ -e "$work" ]; then
+  status failure "review worktree path already exists"
+  echo "$work already exists; remove it and run again" >&2
+  exit 1
+fi
+
+rounds=$(grep -c 'agent-review round=' <<<"$marks" || true)
 round=$((rounds + 1))
 if [ "$round" -gt "$MAX_ROUNDS" ]; then
   status failure "$MAX_ROUNDS rounds used: human decision needed"
@@ -50,6 +70,7 @@ status pending "round $round running"
 
 git fetch -q origin "$base" "pull/$pr/head"
 git worktree add -q --detach "$work" "$head"
+created=1
 cd "$work"
 
 prompt="You are the reviewer agent for this repository. Follow REVIEW.md exactly.
@@ -85,3 +106,12 @@ else
   status failure "round $round: Important findings open"
 fi
 echo "$verdict"
+
+# If the PR moved on while this review ran, review the new head too.
+cd "$root"
+latest=$(gh pr view "$pr" --json headRefOid --jq .headRefOid)
+if [ "$latest" != "$head" ]; then
+  trap - ERR EXIT
+  cleanup
+  exec "$0" "$pr"
+fi
