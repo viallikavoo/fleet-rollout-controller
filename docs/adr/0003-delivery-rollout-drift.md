@@ -4,8 +4,8 @@ Status: accepted, 2 Dec 2026
 
 ## Decision
 1. **Delivery:** one highly available Argo CD per cell.
-2. **Rollout order:** our own rollout controller. It moves a version pointer per ring; clusters in the ring follow it.
-3. **Desired state:** Git is the source of truth. Each add-on release is an immutable versioned bundle.
+2. **Rollout order:** our own rollout controller. It assigns the new version to clusters one by one; a cluster only upgrades when the version has been assigned to it.
+3. **Desired state:** Git is the source of truth for what to roll out and how: the target version, the rings and the gates. Each add-on release is an immutable versioned bundle. Which cluster has been given which version is controller state, shown in the fleet inventory and kept in an audit log.
 4. **Per-cluster config:** labels and profiles. A cluster gets every profile its labels match (provider, site, ring, environment, capacity class). Exceptions are small override files with an expiry. CI renders the result per cluster in each pull request.
 5. **Drift:** auto-corrected everywhere, production included.
 
@@ -30,18 +30,22 @@ Operating model: changes go through Git. One fleet dashboard is built from all n
 Patterns: new clusters are registered in Argo CD automatically with their labels; ApplicationSets select clusters by label.
 
 ## Rollout, halt, rollback
-Rules the controller enforces before it moves a pointer to the next ring:
+The controller hands the version to clusters individually, in ring order:
+- **In-flight limit:** only a set number of clusters upgrade at once, per ring and per site.
 - **Exposure limit:** at most 5% of the fleet (15 clusters, assumption A2) may have a new version before two soak periods have passed. Ring 0 is 3 clusters, ring 1 is 12.
-- **Soak:** a ring must stay healthy for its soak time.
+- **Soak:** a ring must stay healthy for its soak time before the next ring starts.
 - **Fresh health:** stale health reports block progress.
-- **Failure budget:** once failures reach the budget, no new upgrade starts. Worst case exposure is the budget plus upgrades already in flight.
-- **In-flight limit:** a maximum number of clusters upgrading at once, per ring and per site.
-- **Returning clusters** follow their ring's current pointer. After a halt or rollback they get the reverted version, never the bad one.
+- **Failure budget:** once failures reach the budget, the controller assigns nothing more. Clusters that were not yet assigned never get the version. Worst case exposure is the budget plus the upgrades in flight.
+- **Halt:** stop assigning. Backstop: a deny sync window on every Argo CD project.
+- **Rollback:** assign the previous version to the clusters that got the new one (add-ons, policies, apps). Kubernetes versions do not roll back: roll forward or replace.
+- **Cut-off clusters** are skipped and get the current assignment when they return. After a halt that is the old version.
 
-- Halt: the controller stops moving pointers. Backstop: a deny sync window on every project.
-- Rollback: move the pointer back (add-ons, policies, apps). Kubernetes versions do not roll back: roll forward or replace.
-- A cut-off cluster gets nothing new while away and catches up on return.
-- Rejected: Argo CD RollingSync (beta, gates on health only); Kargo (promotion-focused).
+Pace can adapt (later option): start one cluster at a time and raise the in-flight limit once a set number of clusters have passed without failures, so the bulk of a ring moves faster. A failure drops the pace back or halts.
+
+Rejected:
+- One version pointer per ring: every cluster in the ring may start at once, so a rollout cannot be stopped inside a ring.
+- A pointer per small batch: limits exposure only as finely as the batch size.
+- Argo CD RollingSync (beta, gates on health only); Kargo (promotion-focused).
 
 ## Drift
 - Prevent first: no write access to production clusters except through Git.
