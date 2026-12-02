@@ -5,7 +5,7 @@ Confirmed by the owner on 2 Dec 2026. The case says: "make a reasonable assumpti
 | ID | Assumption | Value |
 |---|---|---|
 | A1 | Public cloud | AWS only, plus on-prem |
-| A2 | "A small share of clusters" | At most 5% = 15 clusters, counted cumulatively |
+| A2 | "A small share of clusters" | A release that shows its fault in the first two rings, or during their soak, reaches at most 15 clusters (5%). A fault that appears later is limited by the failure budget and the in-flight limit. Reworded in [#6](https://github.com/viallikavoo/fleet-rollout-controller/pull/6). |
 | A3 | The 14 days | Calendar days, no change freeze |
 | A4 | Upgrade time per cluster | Control plane and nodes in 6 hours or less |
 | A5 | Spare capacity | Each site can drain one cluster's nodes in turn without losing service |
