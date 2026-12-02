@@ -15,12 +15,13 @@ size: { cpu: 2, memory: 4Gi, replicas: { min: 20, max: 200 } }
 capacityClass: cpu-fast          # or gpu-a100, general
 regions: [eu, us]                # or a latency target
 dataLocation: kafka-bids         # run next to this data
+failover: warm                   # warm, ready, or none (default)
 ```
 
 - The platform adds deployments, autoscaling, routing, identity, telemetry and alerts.
-- Placement comes from the file's intent (ADR 0005).
+- Placement and the failover tier come from the file's intent (ADR 0005, proposed in a separate PR).
 - Teams see status on the fleet dashboard and in their cell's Argo CD.
-- An explicit, reviewed override lets a team pin a cluster when it must.
+- Teams never name a cluster. They can narrow placement by labels only (site, region, capacity class). A real exception goes through the platform team.
 
 ## Options
 *Scored 1 to 5, higher is better. Total out of 25.*
