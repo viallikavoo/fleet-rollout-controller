@@ -39,7 +39,7 @@ Each is a test and is asserted by the demo.
 1. A ring starts only after the previous ring has soaked with fresh health.
 2. No more clusters upgrade at once than the in-flight limit.
 3. When failures reach the budget the rollout halts and assignments that have not started are withdrawn.
-4. A cluster that is unreachable before it is assigned is parked, the ring continues, and the cluster catches up when it returns. A cluster that goes silent after it was assigned blocks its ring, and counts as a failure after a set time.
+4. A cluster that is unreachable before it is assigned is parked, the ring continues, and the cluster catches up when it returns. A cluster that goes silent after it was assigned blocks its ring until it reports again. Silence is never counted as a failure or as success; past a set time it shows as overdue.
 5. After a halt, a returning cluster gets nothing new.
 6. A controller restart in the middle of a rollout continues from the recorded status; the soak timer is kept.
 7. Stale health blocks progress.
