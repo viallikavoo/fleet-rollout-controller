@@ -1,0 +1,72 @@
+# 0009: Prototype scope
+
+Status: proposed, 3 Dec 2026
+
+Implements the rollout rules of [0003](0003-delivery-rollout-drift.md). The scenario it demonstrates is described in ADR 0007 (proposed in a separate PR).
+
+## Context
+The case asks for a working prototype of one part of the platform. It must log to STDOUT, expose metrics, and have a workflow to test, build and deploy (dry-run). No real infrastructure is provisioned.
+
+## Decision
+The prototype is the **rollout controller**: a Kubernetes controller built with kubebuilder.
+
+Two resource kinds:
+
+| Kind | Holds |
+|---|---|
+| `FleetCluster` | One record per cluster. Spec: site, provider, ring, desired version. Status: observed version, healthy, last seen, phase. |
+| `Rollout` | Spec: target version, rings, soak time, failure budget, in-flight limit, deadline, paused. Status: current ring, counts per phase, halted and why. |
+
+How it works:
+- All decisions are in one function, `Plan(state, now)`. It makes no Kubernetes calls and takes the clock as input, so it is tested with a table of cases.
+- The reconcile loop reads the `Rollout` and the `FleetCluster` records, calls `Plan`, and writes the result: a desired version on some clusters and the rollout status.
+- Progress lives in `Rollout` status, so a restart loses nothing.
+- Desired and observed version are separate. Unreachable is not the same as not upgraded.
+- Setting the same desired version twice changes nothing.
+
+## Built and simulated
+| Part | In the prototype | In production |
+|---|---|---|
+| Rollout rules | Built | The same code |
+| Fleet inventory | 300 `FleetCluster` records in one API server | Records fed by the nine cells (ADR 0008, proposed in a separate PR) |
+| Applying a version to a cluster | A simulator sets the observed version after a delay, or fails it | The cell upgrades the cluster (Cluster API) or delivers the add-on (Argo CD) |
+| Health and reachability | The simulator flips them on a script | Reports from each cluster |
+| Time | An injected clock, sped up in the demo | Real time |
+
+## Acceptance cases
+Each is a test and is asserted by the demo.
+
+1. A ring starts only after the previous ring has soaked with fresh health.
+2. No more clusters upgrade at once than the in-flight limit.
+3. When failures reach the budget the rollout halts and assignments that have not started are withdrawn.
+4. An unreachable cluster is parked, the ring continues, and the cluster catches up when it returns.
+5. After a halt, a returning cluster gets nothing new.
+6. A controller restart in the middle of a rollout continues from the recorded status; the soak timer is kept.
+7. Stale health blocks progress.
+8. Rollback assigns the previous version to the clusters that got the new one.
+9. A passed deadline shows in status and metrics.
+
+## Operations and signals
+- **Logs:** structured JSON on STDOUT, with rollout, ring and cluster on every line.
+- **Metrics:** `/metrics` with the framework's built-in controller metrics and: clusters per phase, current ring, halted, failures against budget, parked clusters, seconds to deadline.
+- **Health:** `/healthz` and `/readyz`.
+- **Workflow:** lint, unit and API tests, image build, manifests validated, server-side dry-run deploy to a throwaway cluster, and a smoke test that the image starts and serves metrics.
+- **Demo:** `make demo` plays the three scenes: the CVE rollout, the bad add-on halted at the first canary, twelve unreachable clusters parked and caught up.
+
+## Not built
+The cells, Cluster API, Argo CD, the network, identity and secrets. They are designed in the other ADRs. The prototype does not talk to real clusters.
+
+## Why kubebuilder
+*Scored 1 to 5, higher is better. Total out of 25.*
+
+| Option | Resiliency | Mgmt-plane scale | Visibility | Security | Day-2 | Total |
+|---|---|---|---|---|---|---|
+| **Controller with kubebuilder** | 4 | 4 | 4 | 4 | 4 | 20 / 25 |
+| A standalone service with its own state and API | 3 | 3 | 3 | 3 | 2 | 14 / 25 |
+| A script or pipeline job | 2 | 2 | 2 | 3 | 2 | 11 / 25 |
+
+A controller gets durable state, retries, leader election, metrics and health endpoints from the framework, and its records can be read with the same tools as everything else. The cost is generated code; each generated part is explained in the repo's README.
+
+## Consequences
+- The simulator proves the rules, not real upgrade behaviour.
+- The prototype runs against one API server; how the global layer is made highly available is outside it.
