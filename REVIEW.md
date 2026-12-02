@@ -21,4 +21,5 @@ Read by the reviewer agent on every PR.
 - Give a real file and line. Do not guess filenames.
 - Important = wrong behaviour, missed requirement, unsafe change. Only Important blocks.
 - Later rounds: first re-check earlier Important findings, then review the new diff. Do not repeat resolved findings.
+- Before the summary, one line `Not checked: …` naming what this review could not verify.
 - End with: `Summary: <n> Important, <n> Nit, <n> Pre-existing` and a last line `VERDICT: PASS` (zero Important) or `VERDICT: FAIL`.

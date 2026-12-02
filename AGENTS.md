@@ -13,6 +13,7 @@ This repo is built by AI agents under human design and approval.
 - Before opening a PR: run `make ci` and paste the output in the PR as evidence.
 - Never push to `main`, merge, resolve review threads, or change repo settings or rulesets.
 - Branch from `main` only. No stacked PRs.
+- Keep code and comments short. No polishing beyond what the task needs.
 
 ## Git
 - Branch names: `feat/…`, `fix/…`, `docs/…`, `ci/…`, `chore/…`.
