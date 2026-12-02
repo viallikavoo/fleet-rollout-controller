@@ -61,7 +61,7 @@ Unreachable means the global layer cannot see them. Their workloads keep running
 
 Two cases, depending on when a cluster became unreachable:
 - **Not yet assigned the new version:** the controller parks it. Parked is not failed: it does not use the failure budget and does not block the ring. The rollout continues with the other clusters.
-- **Already assigned, upgrading or in soak:** its health is unknown, so it cannot count as healthy. Its ring does not complete until the cluster reports again. If it stays silent past a set time it counts as a failure.
+- **Already assigned, upgrading or in soak:** its health is unknown, so it cannot count as healthy. Its ring does not complete until the cluster reports again. Silence is never counted as a failure and never as success. If it lasts past a set time an alert fires and an operator decides: wait, record an exception, or halt.
 
 For parked clusters:
 - When a cluster returns it gets the current assignment and upgrades, within the in-flight limit.
