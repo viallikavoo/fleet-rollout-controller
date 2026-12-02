@@ -24,6 +24,6 @@ This repo is built by AI agents under human design and approval.
 ## Where things are
 - `docs/requirements.md`: every requirement from the case, with status.
 - `docs/assumptions.md`: assumptions confirmed by the human.
-- `docs/adr/`: design decisions.
+- `docs/adr/`: design decisions. Each ADR has a decision log (`NNNN-*.log.md`); update it in the same PR whenever a decision changes.
 - `REVIEW.md`: what the reviewer checks.
 - `CONTRIBUTING.md`: branching strategy and review flow.
