@@ -1,9 +1,8 @@
 apiVersion: fleet.example.com/v1alpha1
 kind: FleetCluster
 metadata:
-  labels:
-    app.kubernetes.io/name: fleet-rollout-controller
-    app.kubernetes.io/managed-by: kustomize
-  name: fleetcluster-sample
+  name: dc1-01
 spec:
-  # TODO(user): Add fields here
+  site: dc1
+  provider: onprem
+  ring: 0

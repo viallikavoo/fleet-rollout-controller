@@ -24,35 +24,68 @@ import (
 // EDIT THIS FILE!  THIS IS SCAFFOLDING FOR YOU TO OWN!
 // NOTE: json tags are required.  Any new fields you add must have json tags for the fields to be serialized.
 
-// RolloutSpec defines the desired state of Rollout
+// RolloutSpec describes one change and the rules for rolling it out.
 type RolloutSpec struct {
-	// INSERT ADDITIONAL SPEC FIELDS - desired state of cluster
-	// Important: Run "make" to regenerate code after modifying this file
-	// The following markers will use OpenAPI v3 schema to validate the value
-	// More info: https://book.kubebuilder.io/reference/markers/crd-validation.html
+	// targetVersion is the version to roll out.
+	// +kubebuilder:validation:MinLength=1
+	TargetVersion string `json:"targetVersion"`
 
-	// foo is an example field of Rollout. Edit rollout_types.go to remove/update
+	// soak is how long a ring must stay healthy before the next ring starts.
 	// +optional
-	Foo *string `json:"foo,omitempty"`
+	Soak metav1.Duration `json:"soak,omitempty"`
+
+	// failureBudget halts the rollout when this many clusters have failed.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:default=1
+	// +optional
+	FailureBudget int32 `json:"failureBudget,omitempty"`
+
+	// maxInFlight is how many clusters may upgrade at once.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:default=1
+	// +optional
+	MaxInFlight int32 `json:"maxInFlight,omitempty"`
+
+	// deadline is when every cluster should be done.
+	// +optional
+	Deadline *metav1.Time `json:"deadline,omitempty"`
+
+	// paused stops new assignments without halting the rollout.
+	// +optional
+	Paused bool `json:"paused,omitempty"`
 }
 
-// RolloutStatus defines the observed state of Rollout.
+// RolloutStatus is the controller's record of progress. It survives restarts.
 type RolloutStatus struct {
-	// INSERT ADDITIONAL STATUS FIELD - define observed state of cluster
-	// Important: Run "make" to regenerate code after modifying this file
+	// currentRing is the ring being rolled out.
+	// +optional
+	CurrentRing int32 `json:"currentRing,omitempty"`
 
-	// For Kubernetes API conventions, see:
-	// https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#typical-status-properties
+	// soakStartedAt is when the current ring finished and its soak began.
+	// +optional
+	SoakStartedAt *metav1.Time `json:"soakStartedAt,omitempty"`
 
-	// conditions represent the current state of the Rollout resource.
-	// Each condition has a unique type and reflects the status of a specific aspect of the resource.
-	//
-	// Standard condition types include:
-	// - "Available": the resource is fully functional
-	// - "Progressing": the resource is being created or updated
-	// - "Degraded": the resource failed to reach or maintain its desired state
-	//
-	// The status of each condition is one of True, False, or Unknown.
+	// halted is true once the failure budget is reached.
+	// +optional
+	Halted bool `json:"halted,omitempty"`
+
+	// haltReason says why the rollout halted.
+	// +optional
+	HaltReason string `json:"haltReason,omitempty"`
+
+	// Cluster counts per phase.
+	// +optional
+	Pending int32 `json:"pending,omitempty"`
+	// +optional
+	Upgrading int32 `json:"upgrading,omitempty"`
+	// +optional
+	Done int32 `json:"done,omitempty"`
+	// +optional
+	Failed int32 `json:"failed,omitempty"`
+	// +optional
+	Parked int32 `json:"parked,omitempty"`
+
+	// conditions follow the Kubernetes convention.
 	// +listType=map
 	// +listMapKey=type
 	// +optional
@@ -61,6 +94,12 @@ type RolloutStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
+// +kubebuilder:printcolumn:name="Target",type=string,JSONPath=`.spec.targetVersion`
+// +kubebuilder:printcolumn:name="Ring",type=integer,JSONPath=`.status.currentRing`
+// +kubebuilder:printcolumn:name="Done",type=integer,JSONPath=`.status.done`
+// +kubebuilder:printcolumn:name="Failed",type=integer,JSONPath=`.status.failed`
+// +kubebuilder:printcolumn:name="Parked",type=integer,JSONPath=`.status.parked`
+// +kubebuilder:printcolumn:name="Halted",type=boolean,JSONPath=`.status.halted`
 
 // Rollout is the Schema for the rollouts API
 type Rollout struct {

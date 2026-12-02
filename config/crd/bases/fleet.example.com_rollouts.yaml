@@ -14,7 +14,26 @@ spec:
     singular: rollout
   scope: Namespaced
   versions:
-  - name: v1alpha1
+  - additionalPrinterColumns:
+    - jsonPath: .spec.targetVersion
+      name: Target
+      type: string
+    - jsonPath: .status.currentRing
+      name: Ring
+      type: integer
+    - jsonPath: .status.done
+      name: Done
+      type: integer
+    - jsonPath: .status.failed
+      name: Failed
+      type: integer
+    - jsonPath: .status.parked
+      name: Parked
+      type: integer
+    - jsonPath: .status.halted
+      name: Halted
+      type: boolean
+    name: v1alpha1
     schema:
       openAPIV3Schema:
         description: Rollout is the Schema for the rollouts API
@@ -39,25 +58,42 @@ spec:
           spec:
             description: spec defines the desired state of Rollout
             properties:
-              foo:
-                description: foo is an example field of Rollout. Edit rollout_types.go
-                  to remove/update
+              deadline:
+                description: deadline is when every cluster should be done.
+                format: date-time
                 type: string
+              failureBudget:
+                default: 1
+                description: failureBudget halts the rollout when this many clusters
+                  have failed.
+                format: int32
+                minimum: 1
+                type: integer
+              maxInFlight:
+                default: 1
+                description: maxInFlight is how many clusters may upgrade at once.
+                format: int32
+                minimum: 1
+                type: integer
+              paused:
+                description: paused stops new assignments without halting the rollout.
+                type: boolean
+              soak:
+                description: soak is how long a ring must stay healthy before the
+                  next ring starts.
+                type: string
+              targetVersion:
+                description: targetVersion is the version to roll out.
+                minLength: 1
+                type: string
+            required:
+            - targetVersion
             type: object
           status:
             description: status defines the observed state of Rollout
             properties:
               conditions:
-                description: |-
-                  conditions represent the current state of the Rollout resource.
-                  Each condition has a unique type and reflects the status of a specific aspect of the resource.
-
-                  Standard condition types include:
-                  - "Available": the resource is fully functional
-                  - "Progressing": the resource is being created or updated
-                  - "Degraded": the resource failed to reach or maintain its desired state
-
-                  The status of each condition is one of True, False, or Unknown.
+                description: conditions follow the Kubernetes convention.
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.
@@ -116,6 +152,37 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              currentRing:
+                description: currentRing is the ring being rolled out.
+                format: int32
+                type: integer
+              done:
+                format: int32
+                type: integer
+              failed:
+                format: int32
+                type: integer
+              haltReason:
+                description: haltReason says why the rollout halted.
+                type: string
+              halted:
+                description: halted is true once the failure budget is reached.
+                type: boolean
+              parked:
+                format: int32
+                type: integer
+              pending:
+                description: Cluster counts per phase.
+                format: int32
+                type: integer
+              soakStartedAt:
+                description: soakStartedAt is when the current ring finished and its
+                  soak began.
+                format: date-time
+                type: string
+              upgrading:
+                format: int32
+                type: integer
             type: object
         required:
         - spec

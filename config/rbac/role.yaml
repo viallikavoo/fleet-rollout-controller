@@ -7,6 +7,22 @@ rules:
 - apiGroups:
   - fleet.example.com
   resources:
+  - fleetclusters
+  verbs:
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - fleet.example.com
+  resources:
+  - fleetclusters/status
+  verbs:
+  - get
+- apiGroups:
+  - fleet.example.com
+  resources:
   - rollouts
   verbs:
   - create

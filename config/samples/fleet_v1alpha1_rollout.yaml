@@ -1,9 +1,9 @@
 apiVersion: fleet.example.com/v1alpha1
 kind: Rollout
 metadata:
-  labels:
-    app.kubernetes.io/name: fleet-rollout-controller
-    app.kubernetes.io/managed-by: kustomize
-  name: rollout-sample
+  name: addon-1-5-0
 spec:
-  # TODO(user): Add fields here
+  targetVersion: 1.5.0
+  soak: 24h
+  failureBudget: 1
+  maxInFlight: 1

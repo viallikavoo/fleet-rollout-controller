@@ -24,43 +24,52 @@ import (
 // EDIT THIS FILE!  THIS IS SCAFFOLDING FOR YOU TO OWN!
 // NOTE: json tags are required.  Any new fields you add must have json tags for the fields to be serialized.
 
-// FleetClusterSpec defines the desired state of FleetCluster
+// FleetClusterSpec is what the platform wants for one cluster.
 type FleetClusterSpec struct {
-	// INSERT ADDITIONAL SPEC FIELDS - desired state of cluster
-	// Important: Run "make" to regenerate code after modifying this file
-	// The following markers will use OpenAPI v3 schema to validate the value
-	// More info: https://book.kubebuilder.io/reference/markers/crd-validation.html
+	// site is the data center or cloud region the cluster lives in.
+	// +kubebuilder:validation:MinLength=1
+	Site string `json:"site"`
 
-	// foo is an example field of FleetCluster. Edit fleetcluster_types.go to remove/update
+	// provider is where the cluster runs.
+	// +kubebuilder:validation:Enum=onprem;aws
+	Provider string `json:"provider"`
+
+	// ring orders the cluster in a rollout. Ring 0 goes first.
+	// +kubebuilder:validation:Minimum=0
+	Ring int32 `json:"ring"`
+
+	// desiredVersion is set by the rollout controller, one cluster at a time.
 	// +optional
-	Foo *string `json:"foo,omitempty"`
+	DesiredVersion string `json:"desiredVersion,omitempty"`
 }
 
-// FleetClusterStatus defines the observed state of FleetCluster.
+// FleetClusterStatus is what the cluster last reported.
 type FleetClusterStatus struct {
-	// INSERT ADDITIONAL STATUS FIELD - define observed state of cluster
-	// Important: Run "make" to regenerate code after modifying this file
-
-	// For Kubernetes API conventions, see:
-	// https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#typical-status-properties
-
-	// conditions represent the current state of the FleetCluster resource.
-	// Each condition has a unique type and reflects the status of a specific aspect of the resource.
-	//
-	// Standard condition types include:
-	// - "Available": the resource is fully functional
-	// - "Progressing": the resource is being created or updated
-	// - "Degraded": the resource failed to reach or maintain its desired state
-	//
-	// The status of each condition is one of True, False, or Unknown.
-	// +listType=map
-	// +listMapKey=type
+	// observedVersion is the version the cluster runs.
 	// +optional
-	Conditions []metav1.Condition `json:"conditions,omitempty"`
+	ObservedVersion string `json:"observedVersion,omitempty"`
+
+	// healthy is the cluster's own health report.
+	// +optional
+	Healthy bool `json:"healthy,omitempty"`
+
+	// lastSeen is when the cluster last reported. Old means unreachable.
+	// +optional
+	LastSeen *metav1.Time `json:"lastSeen,omitempty"`
+
+	// phase is where the cluster is in the current rollout.
+	// +kubebuilder:validation:Enum=Pending;Upgrading;Done;Failed;Parked
+	// +optional
+	Phase string `json:"phase,omitempty"`
 }
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
+// +kubebuilder:printcolumn:name="Site",type=string,JSONPath=`.spec.site`
+// +kubebuilder:printcolumn:name="Ring",type=integer,JSONPath=`.spec.ring`
+// +kubebuilder:printcolumn:name="Desired",type=string,JSONPath=`.spec.desiredVersion`
+// +kubebuilder:printcolumn:name="Observed",type=string,JSONPath=`.status.observedVersion`
+// +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
 
 // FleetCluster is the Schema for the fleetclusters API
 type FleetCluster struct {

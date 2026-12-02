@@ -36,6 +36,8 @@ type RolloutReconciler struct {
 // +kubebuilder:rbac:groups=fleet.example.com,resources=rollouts,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=fleet.example.com,resources=rollouts/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=fleet.example.com,resources=rollouts/finalizers,verbs=update
+// +kubebuilder:rbac:groups=fleet.example.com,resources=fleetclusters,verbs=get;list;watch;update;patch
+// +kubebuilder:rbac:groups=fleet.example.com,resources=fleetclusters/status,verbs=get
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
 // move the current state of the cluster closer to the desired state.
@@ -47,10 +49,15 @@ type RolloutReconciler struct {
 // For more details, check Reconcile and its Result here:
 // - https://pkg.go.dev/sigs.k8s.io/controller-runtime@v0.25.0/pkg/reconcile
 func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	_ = logf.FromContext(ctx)
+	log := logf.FromContext(ctx)
 
-	// TODO(user): your logic here
+	var rollout fleetv1alpha1.Rollout
+	if err := r.Get(ctx, req.NamespacedName, &rollout); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
 
+	// Skeleton: the rollout rules arrive in later changes.
+	log.Info("reconcile", "rollout", rollout.Name, "target", rollout.Spec.TargetVersion)
 	return ctrl.Result{}, nil
 }
 
