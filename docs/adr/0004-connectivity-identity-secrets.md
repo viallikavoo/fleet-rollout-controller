@@ -8,6 +8,10 @@ Status: accepted, 2 Dec 2026
 - **Secrets:** External Secrets Operator with AWS Secrets Manager. Secrets are synced into each cluster.
 
 ## Network
+![Network between on-prem and AWS](img/0004-network.png)
+
+Address ranges in the diagram are examples.
+
 *Scored 1 to 5, higher is better. Total out of 25.*
 
 | Option | Resiliency | Mgmt-plane scale | Visibility | Security | Day-2 | Total |
