@@ -100,4 +100,4 @@ Rejected:
 - Known risk: unreachable clusters that fail slowly can delay healthy apps in the same instance. Mitigation: flaky clusters on their own controller shard; alerts on cluster connection status; effect limited to one cell.
 - We own a controller, a gate format and a small freeze job. Nine copies of the controller must stay on the same version; they are rolled out cell by cell.
 - Git is in the path of every rollout: a halt takes effect within the pull interval, and a cell that loses Git starts nothing new.
-- The prototype of the controller is planned for this repo.
+- The prototype of the controller is in this repository ([0009](0009-prototype-scope.md)).

@@ -1,6 +1,6 @@
 # 0005: Placement, burst and failover
 
-Status: proposed, 2 Dec 2026
+Status: accepted, 3 Dec 2026
 
 ## Context
 App teams should not choose a cluster, region or provider. Capacity on-prem is fixed and owned; capacity in AWS is elastic but not guaranteed on demand.

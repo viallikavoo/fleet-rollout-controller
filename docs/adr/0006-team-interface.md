@@ -1,6 +1,6 @@
 # 0006: What app teams submit
 
-Status: proposed, 2 Dec 2026
+Status: accepted, 3 Dec 2026
 
 ## Context
 Teams should deploy the same way everywhere, without knowing which cluster, region or provider runs their workload.
