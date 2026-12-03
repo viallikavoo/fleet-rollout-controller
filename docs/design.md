@@ -60,7 +60,7 @@ A **cell** is where a cluster lives. A **ring** is when it gets a change. Every 
 ![Ring sizes and the 14-day timeline](img/design-cve.png)
 
 - **A critical CVE in 14 days.** 21 clusters upgrade at once: 2 per data center cell and 3 per region cell. Each ring soaks for a day, and two days are kept as buffer. A Kubernetes version is fixed forward, not rolled back.
-- **A bad add-on.** It goes one cluster at a time. The first canary turns unhealthy, so its cell halts and the fleet is frozen in Git. Clusters that had not started are withdrawn and the previous version is put back. At most 3 of 300 clusters are affected; 15 if the fault only shows after ring 1.
+- **A bad add-on.** It goes one cluster at a time. The first canary turns unhealthy, so its cell halts and the fleet is frozen in Git. Clusters that had not started are withdrawn and the previous version is put back. If the fault shows at ring 0, at most 3 of 300 clusters are affected; if it shows by the end of the soak of ring 1, at most 15.
 - **12 on-prem clusters unreachable.** A cluster that stops reporting is treated as unknown: not done, not broken. Before its turn it is parked and the others continue. During its upgrade it keeps its place until it reports. Parked clusters upgrade when they return.
 
 ## Alternatives considered
