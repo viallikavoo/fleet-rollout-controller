@@ -97,7 +97,7 @@ var _ = Describe("Rollout Controller", func() {
 			c.Spec.DesiredVersion = newV
 			Expect(k8sClient.Update(ctx, c)).To(Succeed())
 		}
-		a.Status.Phase = "Failed" // it started, and has been unhealthy for longer than failAfter
+		a.Status.Phase = phaseFailed // it started, and has been unhealthy for longer than failAfter
 		a.Status.UnhealthySince = &metav1.Time{Time: time.Now().Add(-time.Hour)}
 		Expect(k8sClient.Status().Update(ctx, a)).To(Succeed())
 
@@ -131,6 +131,25 @@ var _ = Describe("Rollout Controller", func() {
 		Expect(ro.Status.Done).To(Equal(int32(1)))
 		Expect(ro.Status.Conditions).To(HaveLen(1))
 	})
+	It("lets a waiting rollout change nothing, even with the same target", func() {
+		a := cluster("a", 0)
+		b := cluster("b", 0)
+		newRollout("r1", 0)
+		time.Sleep(1100 * time.Millisecond) // creation time has one-second precision
+		newRollout("r2", 0)                 // same target, waiting behind r1
+		for _, c := range []*fleetv1alpha1.FleetCluster{a, b} {
+			c.Spec.DesiredVersion = newV
+			Expect(k8sClient.Update(ctx, c)).To(Succeed())
+		}
+		a.Status.Phase = phaseFailed // r1's cluster failed; b is assigned but not started
+		a.Status.UnhealthySince = &metav1.Time{Time: time.Now().Add(-time.Hour)}
+		Expect(k8sClient.Status().Update(ctx, a)).To(Succeed())
+
+		ro := run("r2")
+		Expect(ro.Status.Halted).To(BeFalse())
+		Expect(desired("b")).To(Equal(newV)) // not withdrawn by the waiting rollout
+	})
+
 	// onClusterUpdate returns a reconciler whose cluster writes go through fn.
 	onClusterUpdate := func(fn func(write func() error) error) *RolloutReconciler {
 		ww, err := client.NewWithWatch(cfg, client.Options{Scheme: k8sClient.Scheme()})
@@ -185,7 +204,7 @@ var _ = Describe("Rollout Controller", func() {
 			c.Spec.DesiredVersion = newV
 			Expect(k8sClient.Update(ctx, c)).To(Succeed())
 		}
-		a.Status.Phase = "Failed"
+		a.Status.Phase = phaseFailed
 		a.Status.UnhealthySince = &metav1.Time{Time: time.Now().Add(-time.Hour)}
 		Expect(k8sClient.Status().Update(ctx, a)).To(Succeed())
 
