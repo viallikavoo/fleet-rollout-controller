@@ -58,7 +58,7 @@ Each is a test and is asserted by the demo.
 8. For add-ons, policies and apps, rollback assigns the previous version to the clusters that got the new one. A Kubernetes version rollout has no rollback: it halts and waits for a fixed version (ADR 0003).
 9. A passed deadline shows in status and metrics.
 10. Fail closed: with the freeze flag set, nothing new starts.
-11. One rollout at a time: only the oldest unfinished rollout acts; later ones wait. Kubernetes upgrades and add-on changes never run in parallel.
+11. One rollout at a time: only the oldest unfinished rollout acts; later ones wait. A halted rollout stays halted and stops holding the queue, so a rollout with the fixed version can follow it. A cluster the halted rollout left in the middle of a change still counts toward the in-flight limit until it finishes or is rolled back. Kubernetes upgrades and add-on changes never run in parallel.
 
 ## Operations and signals
 - **Logs:** structured JSON on STDOUT, with rollout, ring and cluster on every line.
