@@ -1,0 +1,10 @@
+# Written by the application team. It states needs, never a cluster or a site.
+# The platform places the service on clusters whose labels match and deploys it.
+name: bid-ranker
+image: registry.example/ads/bid-ranker:1.4.2
+size: { cpu: 2, memory: 4Gi, replicas: { min: 20, max: 200 } }
+capacityClass: cpu-fast          # matches clusters labelled capacity-class: cpu-fast
+latency: low
+dataResidency: eu
+dataLocation: kafka-bids
+failover: warm                   # a small live copy also runs in AWS

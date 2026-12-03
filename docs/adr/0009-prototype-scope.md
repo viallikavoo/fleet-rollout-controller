@@ -70,6 +70,8 @@ Each is a test and is asserted by the demo.
 ## Not built
 The cells, Cluster API, Argo CD, the network, identity and secrets. They are designed in the other ADRs. The prototype does not talk to real clusters.
 
+Rendering a cluster file into its `FleetCluster` record is not built either: the demo creates the records itself. [examples/fleet-config](../../examples/fleet-config) shows the files.
+
 ## Why kubebuilder
 *Scored 1 to 5, higher is better. Total out of 25.*
 
