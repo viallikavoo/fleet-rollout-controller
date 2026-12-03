@@ -83,11 +83,10 @@ last_body=$(gh api "repos/$repo/pulls/$pr/reviews?per_page=100" \
 last_sha=$(grep -o '^<!-- agent-review round=[0-9]* sha=[0-9a-f]*' <<<"$last_body" | sed 's/.*sha=//' || true)
 if [ -n "$last_sha" ] && [ "$last_sha" != "$head" ]; then
   git fetch -q origin "$base" "pull/$pr/head"
-  # Exact content of the change, whitespace and binary files included.
-  # Only blob ids and hunk line numbers are dropped.
+  # The PR's diff must be exactly the same, line numbers and file versions
+  # included. If main touched any file this PR touches, a normal review runs.
   own_change() {
-    git diff --binary "$(git merge-base "origin/$base" "$1")" "$1" |
-      sed -E -e '/^index [0-9a-f]+\.\.[0-9a-f]+/d' -e 's/^@@ [^@]* @@/@@/' | shasum -a 256 | cut -d' ' -f1
+    git diff --binary "$(git merge-base "origin/$base" "$1")" "$1" | shasum -a 256 | cut -d' ' -f1
   }
   if [ "$(own_change "$last_sha")" = "$(own_change "$head")" ]; then
     if grep -q '^## 🟢 PASS' <<<"$last_body"; then
