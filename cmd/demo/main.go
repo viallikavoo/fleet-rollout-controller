@@ -50,12 +50,14 @@ const (
 
 	upgradeTime = 300 * time.Millisecond // one simulated cluster upgrade
 	tick        = 100 * time.Millisecond
-	staleAfter  = 2 * time.Second
+	staleAfter  = 4 * time.Second
 	short       = time.Second // soak and failAfter in the demo
 )
 
-// ringSizes is the fleet at one tenth: 30 clusters in rings of 1, 2, 7 and 20.
-var ringSizes = []int{1, 2, 7, 20}
+// ringSizes is the whole fleet: 300 clusters in rings of 3, 12, 75 and 210.
+var ringSizes = []int{3, 12, 75, 210}
+
+const fleet = 300
 
 // scene is one story: its rollout, and which clusters misbehave.
 type scene struct {
@@ -138,20 +140,20 @@ func run() error {
 
 // Scene 1: a Kubernetes upgrade goes ring by ring until every cluster is done.
 func sceneUpgrade(ctx context.Context, c client.Client) error {
-	s := &scene{name: "1. Critical upgrade, ring by ring", maxInFlight: 3}
+	s := &scene{name: "1. Critical upgrade, ring by ring, 21 at a time", maxInFlight: 21}
 	stop, err := s.start(ctx, c)
 	if err != nil {
 		return err
 	}
 	defer stop()
 	return s.until(ctx, c, "every cluster is on the new version and the rollout is complete",
-		func(ro *fleetv1alpha1.Rollout) bool { return complete(ro) && s.ranNew() == 30 })
+		func(ro *fleetv1alpha1.Rollout) bool { return complete(ro) && s.ranNew() == fleet })
 }
 
 // Scene 2: an add-on breaks the first cluster. The rollout halts and goes back.
 func sceneBadAddon(ctx context.Context, c client.Client) error {
 	s := &scene{name: "2. Bad add-on, stopped at the first cluster", previous: oldV, maxInFlight: 1,
-		bad: map[string]bool{"c-00": true}}
+		bad: map[string]bool{"c-000": true}}
 	stop, err := s.start(ctx, c)
 	if err != nil {
 		return err
@@ -162,33 +164,36 @@ func sceneBadAddon(ctx context.Context, c client.Client) error {
 		return err
 	}
 	if err := s.until(ctx, c, "every cluster is back on the previous version", func(*fleetv1alpha1.Rollout) bool {
-		return s.count(ctx, c, func(fc *fleetv1alpha1.FleetCluster) bool { return fc.Status.ObservedVersion == oldV }) == 30
+		onOld := func(fc *fleetv1alpha1.FleetCluster) bool { return fc.Status.ObservedVersion == oldV }
+		return s.count(ctx, c, onOld) == fleet
 	}); err != nil {
 		return err
 	}
 	if n := s.ranNew(); n != 1 {
 		return fmt.Errorf("%d clusters got the bad add-on, want 1", n)
 	}
-	fmt.Println("   exposure: 1 of 30 clusters")
+	fmt.Printf("   exposure: 1 of %d clusters\n", fleet)
 	return nil
 }
 
-// Scene 3: three clusters are unreachable. They are parked, the rest finish,
-// and the three catch up when they return.
+// Scene 3: twelve clusters are unreachable. They are parked, the rest finish,
+// and the twelve catch up when they return.
 func sceneUnreachable(ctx context.Context, c client.Client) error {
-	s := &scene{name: "3. Three clusters unreachable (10%)", maxInFlight: 3,
-		down: map[string]bool{"c-10": true, "c-11": true, "c-12": true}}
+	s := &scene{name: "3. Twelve on-prem clusters unreachable", maxInFlight: 21, down: map[string]bool{}}
+	for i := range 12 {
+		s.down[fmt.Sprintf("c-%03d", 100+i)] = true
+	}
 	stop, err := s.start(ctx, c)
 	if err != nil {
 		return err
 	}
 	defer stop()
-	if err := s.until(ctx, c, "27 done, 3 parked, none failed", func(ro *fleetv1alpha1.Rollout) bool {
-		return ro.Status.Done == 27 && ro.Status.Parked == 3 && ro.Status.Failed == 0 && !ro.Status.Halted
+	if err := s.until(ctx, c, "288 done, 12 parked, none failed", func(ro *fleetv1alpha1.Rollout) bool {
+		return ro.Status.Done == fleet-12 && ro.Status.Parked == 12 && ro.Status.Failed == 0 && !ro.Status.Halted
 	}); err != nil {
 		return err
 	}
-	fmt.Println("   the three clusters return")
+	fmt.Println("   the twelve clusters return")
 	s.mu.Lock()
 	clear(s.down)
 	s.mu.Unlock()
@@ -213,7 +218,7 @@ func (s *scene) start(ctx context.Context, c client.Client) (stop func(), err er
 	for ring, size := range ringSizes {
 		for range size {
 			fc := &fleetv1alpha1.FleetCluster{
-				ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("c-%02d", i), Namespace: s.ns},
+				ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("c-%03d", i), Namespace: s.ns},
 				Spec: fleetv1alpha1.FleetClusterSpec{
 					Site: "dc1", Provider: "onprem", Ring: int32(ring), DesiredVersion: oldV,
 				},
@@ -268,7 +273,7 @@ func (s *scene) simulate(ctx context.Context, c client.Client) {
 				continue // unreachable: no report at all
 			}
 			st := &fc.Status
-			st.LastSeen = &metav1.Time{Time: time.Now()}
+			before := *st
 			switch begun, ok := started[fc.Name]; {
 			case fc.Spec.DesiredVersion == st.ObservedVersion:
 				delete(started, fc.Name)
@@ -291,7 +296,11 @@ func (s *scene) simulate(ctx context.Context, c client.Client) {
 			case !sick:
 				st.UnhealthySince = nil
 			}
-			_ = c.Status().Update(ctx, fc) // a conflict is retried on the next tick
+			// Report on a change, and otherwise often enough to stay reachable.
+			if *st != before || before.LastSeen == nil || time.Since(before.LastSeen.Time) > staleAfter/2 {
+				st.LastSeen = &metav1.Time{Time: time.Now()}
+				_ = c.Status().Update(ctx, fc) // a conflict is retried on the next tick
+			}
 		}
 
 		// Promotion: in the design this is a reviewed change in Git, made once
@@ -312,7 +321,7 @@ func (s *scene) simulate(ctx context.Context, c client.Client) {
 // until waits for the rollout to reach a state, printing progress as it changes.
 func (s *scene) until(ctx context.Context, c client.Client, what string, ok func(*fleetv1alpha1.Rollout) bool) error {
 	last := ""
-	deadline := time.Now().Add(90 * time.Second)
+	deadline := time.Now().Add(3 * time.Minute)
 	for time.Now().Before(deadline) {
 		var ro fleetv1alpha1.Rollout
 		if err := c.Get(ctx, client.ObjectKey{Namespace: s.ns, Name: rollout}, &ro); err != nil {
