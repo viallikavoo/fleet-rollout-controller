@@ -1,6 +1,6 @@
 # 0007: The scenario, end to end
 
-Status: proposed, 3 Dec 2026
+Status: accepted, 3 Dec 2026
 
 Builds on [0001](0001-cluster-lifecycle.md) (how a cluster is upgraded), [0002](0002-management-plane.md) (cells) and [0003](0003-delivery-rollout-drift.md) (rollout rules).
 

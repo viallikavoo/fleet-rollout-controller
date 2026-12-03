@@ -1,6 +1,6 @@
 # 0008: Fleet visibility and day-2 operations
 
-Status: proposed, 3 Dec 2026
+Status: accepted, 3 Dec 2026
 
 Builds on [0002](0002-management-plane.md) (nine cells, a thin global layer) and [0003](0003-delivery-rollout-drift.md) (Argo CD and a rollout controller in each cell, drift). Assumes the controller-per-cell revision of 0003 (PR #17).
 

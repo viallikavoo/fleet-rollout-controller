@@ -1,20 +1,34 @@
 # fleet-rollout-controller
 
-A prototype rollout controller for a fleet of 300 Kubernetes clusters, on-prem and in AWS. Its job, once built: roll a change across the fleet ring by ring, one cluster at a time, halt when failures reach a budget, and park clusters it cannot reach.
+A prototype rollout controller for a fleet of 300 Kubernetes clusters: 120 on bare metal in 6 data centers and 180 on EKS in 3 AWS regions. It rolls a change across the fleet ring by ring, a set number of clusters at a time, halts when failures reach a budget, and sets aside clusters it cannot reach.
 
 The design is in [docs/adr](docs/adr). This controller implements the rollout rules of [ADR 0003](docs/adr/0003-delivery-rollout-drift.md). Its scope is set in [ADR 0009](docs/adr/0009-prototype-scope.md).
 
-**Status: in progress.** The controller assigns versions inside the gate, keeps to the in-flight limit, halts on the failure budget, withdraws assignments that have not started, parks clusters it cannot reach, and runs one rollout at a time. It records when a ring has soaked, rolls a halted change back to the previous version when there is one, flags an overdue rollout, and exports rollout metrics.
+## Start here
 
-## The two resource kinds
-![FleetCluster and Rollout: their fields and how they work together](docs/img/resource-kinds.png)
+| If you have | Read or run |
+|---|---|
+| 5 minutes | [docs/design.md](docs/design.md): the whole design in three pages ([PDF](docs/design.pdf)) |
+| 2 more minutes | `make demo`: the three events of the scenario against 300 simulated clusters |
+| 15 minutes | [docs/adr](docs/adr): nine decisions, each with the options that were scored and rejected |
+| The code | [internal/rollout/plan.go](internal/rollout/plan.go): every rollout rule in one function, then [its tests](internal/rollout/plan_test.go) |
+| The process | [CONTRIBUTING.md](CONTRIBUTING.md): branching, CI and how changes were reviewed |
+
+What is built and what is design only is listed in [docs/requirements.md](docs/requirements.md) and at the end of the design document.
+
+## The controller in one picture
+![The two resource kinds the controller reads, the plan, decide and write steps, and the six rules](docs/img/resource-kinds.png)
 
 ## What is here
 
 | Path | What it is |
 |---|---|
 | `api/v1alpha1/*_types.go` | The two resource kinds: `FleetCluster` (one record per cluster) and `Rollout` (one change and its rules). Hand-written. |
-| `internal/controller/` | The reconcile loop. Hand-written. |
+| `internal/rollout/plan.go` | Every rollout rule, in one pure function, `Plan`. No Kubernetes calls. Hand-written. |
+| `internal/controller/` | The reconcile loop: reads, calls `Plan`, writes. Also the metrics. Hand-written. |
+| `cmd/demo/` | The simulator and the three scenes behind `make demo`. Hand-written. |
+| `examples/fleet-config/` | An example of the Git repository that drives the fleet. |
+| `docs/` | The design document, nine ADRs, the requirements and the assumptions. |
 | `cmd/main.go` | Starts the manager, which runs the controller and serves metrics and health checks. Generated, with JSON logging on stdout set by hand. |
 | `api/v1alpha1/zz_generated.deepcopy.go` | Copy functions every Kubernetes type needs. Generated. |
 | `config/crd/` | Teaches Kubernetes the two kinds. Generated from the Go types. |

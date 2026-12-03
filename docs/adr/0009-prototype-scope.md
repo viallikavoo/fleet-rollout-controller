@@ -1,6 +1,6 @@
 # 0009: Prototype scope
 
-Status: proposed, 3 Dec 2026
+Status: accepted, 3 Dec 2026
 
 Implements the rollout rules of [0003](0003-delivery-rollout-drift.md). The scenario it demonstrates is described in [0007](0007-scenario.md).
 
