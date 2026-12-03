@@ -18,7 +18,7 @@ spec:
     - jsonPath: .spec.targetVersion
       name: Target
       type: string
-    - jsonPath: .spec.maxRing
+    - jsonPath: .spec.allowedRing
       name: Gate
       type: integer
     - jsonPath: .spec.frozen
@@ -61,6 +61,12 @@ spec:
           spec:
             description: spec defines the desired state of Rollout
             properties:
+              allowedRing:
+                description: 'allowedRing is the gate: only clusters in this ring
+                  or lower may be assigned.'
+                format: int32
+                minimum: 0
+                type: integer
               deadline:
                 description: deadline is when every cluster should be done.
                 format: date-time
@@ -81,12 +87,6 @@ spec:
                 description: maxInFlight is how many clusters may upgrade at once.
                 format: int32
                 minimum: 1
-                type: integer
-              maxRing:
-                description: 'maxRing is the gate: only clusters in this ring or lower
-                  may be assigned.'
-                format: int32
-                minimum: 0
                 type: integer
               previousVersion:
                 description: |-

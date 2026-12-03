@@ -36,10 +36,10 @@ type RolloutSpec struct {
 	// +optional
 	PreviousVersion string `json:"previousVersion,omitempty"`
 
-	// maxRing is the gate: only clusters in this ring or lower may be assigned.
+	// allowedRing is the gate: only clusters in this ring or lower may be assigned.
 	// +kubebuilder:validation:Minimum=0
 	// +optional
-	MaxRing int32 `json:"maxRing,omitempty"`
+	AllowedRing int32 `json:"allowedRing,omitempty"`
 
 	// frozen stops every new assignment. Set by a person or by the fleet freeze job.
 	// +optional
@@ -103,7 +103,7 @@ type RolloutStatus struct {
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:printcolumn:name="Target",type=string,JSONPath=`.spec.targetVersion`
-// +kubebuilder:printcolumn:name="Gate",type=integer,JSONPath=`.spec.maxRing`
+// +kubebuilder:printcolumn:name="Gate",type=integer,JSONPath=`.spec.allowedRing`
 // +kubebuilder:printcolumn:name="Frozen",type=boolean,JSONPath=`.spec.frozen`
 // +kubebuilder:printcolumn:name="Done",type=integer,JSONPath=`.status.done`
 // +kubebuilder:printcolumn:name="Failed",type=integer,JSONPath=`.status.failed`
