@@ -3,6 +3,7 @@ package rollout
 import (
 	"reflect"
 	"testing"
+	"time"
 )
 
 const (
@@ -10,96 +11,188 @@ const (
 	newV = "1.5.0"
 )
 
-// c builds a cluster that still runs the old version.
-func c(name string, ring int32) Cluster {
-	return Cluster{Name: name, Ring: ring, Desired: oldV, Observed: oldV}
+var now = time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+
+// Cluster states used in the tests. All are fresh and healthy unless named otherwise.
+func waiting(name string, ring int32) Cluster {
+	return Cluster{Name: name, Ring: ring, Desired: oldV, Observed: oldV, Healthy: true, LastSeen: now}
+}
+
+func assigned(name string, ring int32) Cluster { // assigned, not started
+	c := waiting(name, ring)
+	c.Desired = newV
+	return c
+}
+
+func upgrading(name string, ring int32) Cluster {
+	c := assigned(name, ring)
+	c.Started = true
+	return c
+}
+
+func done(name string, ring int32) Cluster {
+	c := upgrading(name, ring)
+	c.Observed = newV
+	return c
+}
+
+func failed(name string, ring int32) Cluster {
+	c := upgrading(name, ring)
+	c.Healthy = false
+	return c
+}
+
+func silent(c Cluster) Cluster { // no report for an hour
+	c.LastSeen = now.Add(-time.Hour)
+	return c
+}
+
+func gate(allowedRing, maxInFlight int32) Gate {
+	return Gate{Target: newV, AllowedRing: allowedRing, MaxInFlight: maxInFlight,
+		FailureBudget: 1, StaleAfter: 10 * time.Minute}
 }
 
 func TestPlan(t *testing.T) {
-	inFlight := Cluster{Name: "a", Ring: 0, Desired: newV, Observed: oldV}
-	done := Cluster{Name: "a", Ring: 0, Desired: newV, Observed: newV}
+	frozen := gate(3, 5)
+	frozen.Frozen = true
+	halted := gate(1, 1)
+	halted.Halted = true
 
 	tests := []struct {
 		name     string
 		gate     Gate
 		clusters []Cluster
-		want     []string
+		want     Decision
 	}{
 		{
 			name:     "only rings up to the gate are assigned",
-			gate:     Gate{Target: newV, AllowedRing: 0, MaxInFlight: 5},
-			clusters: []Cluster{c("a", 0), c("b", 1), c("c", 2)},
-			want:     []string{"a"},
+			gate:     gate(0, 5),
+			clusters: []Cluster{waiting("a", 0), waiting("b", 1), waiting("c", 2)},
+			want:     Decision{Assign: []string{"a"}},
 		},
 		{
 			name:     "raising the gate lets the next ring go",
-			gate:     Gate{Target: newV, AllowedRing: 1, MaxInFlight: 5},
-			clusters: []Cluster{done, c("b", 1), c("c", 2)},
-			want:     []string{"b"},
+			gate:     gate(1, 5),
+			clusters: []Cluster{done("a", 0), waiting("b", 1), waiting("c", 2)},
+			want:     Decision{Assign: []string{"b"}},
 		},
 		{
-			name:     "one at a time: nothing starts while one is in flight",
-			gate:     Gate{Target: newV, AllowedRing: 1, MaxInFlight: 1},
-			clusters: []Cluster{inFlight, c("b", 1)},
-			want:     nil,
+			name:     "one at a time: nothing starts while one is upgrading",
+			gate:     gate(1, 1),
+			clusters: []Cluster{upgrading("a", 0), waiting("b", 1)},
+			want:     Decision{},
 		},
 		{
 			name:     "the limit counts clusters already in flight",
-			gate:     Gate{Target: newV, AllowedRing: 1, MaxInFlight: 2},
-			clusters: []Cluster{inFlight, c("b", 1), c("c", 1)},
-			want:     []string{"b"},
+			gate:     gate(1, 2),
+			clusters: []Cluster{upgrading("a", 0), waiting("b", 1), waiting("c", 1)},
+			want:     Decision{Assign: []string{"b"}},
 		},
 		{
-			name:     "a cluster busy with an earlier change counts toward the limit",
-			gate:     Gate{Target: newV, AllowedRing: 1, MaxInFlight: 1},
-			clusters: []Cluster{{Name: "z", Ring: 3, Desired: "1.4.9", Observed: oldV}, c("b", 1)},
-			want:     nil,
+			name: "a cluster still moving to another version counts toward the limit",
+			gate: gate(1, 1),
+			clusters: []Cluster{
+				{Name: "z", Ring: 3, Desired: "1.4.9", Observed: oldV, Healthy: true, LastSeen: now},
+				waiting("b", 1),
+			},
+			want: Decision{},
 		},
 		{
-			name:     "a cluster moving away from the target counts toward the limit",
-			gate:     Gate{Target: newV, AllowedRing: 1, MaxInFlight: 1},
-			clusters: []Cluster{{Name: "a", Ring: 0, Desired: oldV, Observed: newV}, c("b", 1)},
-			want:     nil,
+			name: "a cluster moving away from the target counts toward the limit",
+			gate: gate(1, 1),
+			clusters: []Cluster{
+				{Name: "a", Ring: 0, Desired: oldV, Observed: newV, Healthy: true, LastSeen: now},
+				waiting("b", 1),
+			},
+			want: Decision{},
 		},
 		{
 			name:     "lower rings go first, then by name",
-			gate:     Gate{Target: newV, AllowedRing: 1, MaxInFlight: 2},
-			clusters: []Cluster{c("z", 1), c("b", 0), c("a", 1)},
-			want:     []string{"b", "a"},
+			gate:     gate(1, 2),
+			clusters: []Cluster{waiting("z", 1), waiting("b", 0), waiting("a", 1)},
+			want:     Decision{Assign: []string{"b", "a"}},
 		},
 		{
 			name:     "a frozen gate starts nothing",
-			gate:     Gate{Target: newV, AllowedRing: 3, MaxInFlight: 5, Frozen: true},
-			clusters: []Cluster{c("a", 0), c("b", 1)},
-			want:     nil,
+			gate:     frozen,
+			clusters: []Cluster{waiting("a", 0), waiting("b", 1)},
+			want:     Decision{},
 		},
 		{
-			name:     "nothing to do when every allowed cluster is done",
-			gate:     Gate{Target: newV, AllowedRing: 0, MaxInFlight: 1},
-			clusters: []Cluster{done, c("b", 1)},
-			want:     nil,
+			name:     "a failure at the budget halts and withdraws what has not started",
+			gate:     gate(1, 3),
+			clusters: []Cluster{failed("a", 0), assigned("b", 1), upgrading("c", 1), waiting("d", 1)},
+			want:     Decision{Halted: true, Reason: "1 failed, budget 1", Withdraw: []string{"b"}},
+		},
+		{
+			name:     "a halted rollout stays halted even when nothing is failing now",
+			gate:     halted,
+			clusters: []Cluster{done("a", 0), waiting("b", 1)},
+			want:     Decision{Halted: true, Reason: "0 failed, budget 1"},
+		},
+		{
+			name:     "unreachable before its turn is parked and the ring continues",
+			gate:     gate(1, 1),
+			clusters: []Cluster{silent(waiting("a", 1)), waiting("b", 1)},
+			want:     Decision{Parked: []string{"a"}, Assign: []string{"b"}},
+		},
+		{
+			name:     "a parked cluster that returns is assigned",
+			gate:     gate(1, 1),
+			clusters: []Cluster{waiting("a", 1), done("b", 1)},
+			want:     Decision{Assign: []string{"a"}},
+		},
+		{
+			name:     "silent after assignment keeps its slot and is not a failure",
+			gate:     gate(1, 1),
+			clusters: []Cluster{silent(upgrading("a", 0)), waiting("b", 1)},
+			want:     Decision{},
+		},
+		{
+			name:     "a stale report of the new version does not count as done",
+			gate:     gate(1, 1),
+			clusters: []Cluster{silent(done("a", 0)), waiting("b", 1)},
+			want:     Decision{},
+		},
+		{
+			name:     "after a halt a returning cluster gets nothing new",
+			gate:     halted,
+			clusters: []Cluster{waiting("a", 1)},
+			want:     Decision{Halted: true, Reason: "0 failed, budget 1"},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := Plan(tt.gate, tt.clusters)
+			got := Plan(tt.gate, tt.clusters, now)
+			got.Counts = Counts{} // counted in TestPlanCounts
 			if !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("Plan() = %v, want %v", got, tt.want)
+				t.Errorf("Plan() = %+v, want %+v", got, tt.want)
 			}
 		})
 	}
 }
 
 func TestPlanIsRepeatable(t *testing.T) {
-	gate := Gate{Target: newV, AllowedRing: 0, MaxInFlight: 1}
-	clusters := []Cluster{c("a", 0)}
+	g := gate(0, 1)
+	clusters := []Cluster{waiting("a", 0)}
 
-	first := Plan(gate, clusters)
+	first := Plan(g, clusters, now)
 	clusters[0].Desired = newV // the controller applied the plan
-	second := Plan(gate, clusters)
+	second := Plan(g, clusters, now)
 
-	if len(first) != 1 || len(second) != 0 {
-		t.Errorf("first = %v, second = %v; want one assignment, then none", first, second)
+	if len(first.Assign) != 1 || len(second.Assign) != 0 {
+		t.Errorf("first = %v, second = %v; want one assignment, then none", first.Assign, second.Assign)
+	}
+}
+
+func TestPlanCounts(t *testing.T) {
+	clusters := []Cluster{
+		done("a", 0), upgrading("b", 1), silent(waiting("c", 1)), waiting("d", 1), waiting("e", 2),
+	}
+	got := Plan(gate(1, 1), clusters, now).Counts
+	want := Counts{Done: 1, Upgrading: 1, Parked: 1, Pending: 2}
+	if got != want {
+		t.Errorf("Counts = %+v, want %+v", got, want)
 	}
 }
