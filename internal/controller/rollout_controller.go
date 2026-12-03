@@ -113,11 +113,13 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		})
 	}
 
+	now := time.Now()
 	d := rollout.Plan(rollout.Gate{
 		Target: ro.Spec.TargetVersion, AllowedRing: ro.Spec.AllowedRing, Frozen: ro.Spec.Frozen || waiting,
 		MaxInFlight: ro.Spec.MaxInFlight, FailureBudget: ro.Spec.FailureBudget,
 		StaleAfter: staleAfter, FailAfter: ro.Spec.FailAfter.Duration, Halted: ro.Status.Halted,
-	}, clusters, time.Now())
+	}, clusters, now)
+	recordMetrics(&ro, d, now)
 
 	// A waiting rollout only shows its counts: it halts nothing and writes to no cluster.
 	if waiting {
