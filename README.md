@@ -27,7 +27,7 @@ The design is in [docs/adr](docs/adr). This controller implements the rollout ru
 Generated means produced by [kubebuilder](https://book.kubebuilder.io/), the standard tool for writing Kubernetes controllers. The library underneath (controller-runtime) watches resources, calls the reconcile loop when something changes, retries with backoff, exposes metrics and handles leader election.
 
 ## Example fleet configuration
-[examples/fleet-config](examples/fleet-config) shows the Git repository that drives the fleet: a cluster file, the objects generated from it, a profile and two Rollout files. A test checks the Rollout and cluster-record files against the types.
+[examples/fleet-config](examples/fleet-config) shows the Git repository that drives the fleet: a cluster file, the objects generated from it, a profile, two Rollout files and a service file. A test checks the Rollout and cluster-record files against the types.
 
 ## Run the checks
 
