@@ -52,6 +52,10 @@ const (
 type RolloutReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
+
+	// APIReader reads straight from the API server, not the cache.
+	// Used for the gate check before each assignment.
+	APIReader client.Reader
 }
 
 // +kubebuilder:rbac:groups=fleet.example.com,resources=rollouts,verbs=get;list;watch;create;update;patch;delete
@@ -78,9 +82,11 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	if err := r.List(ctx, &all, client.InNamespace(req.Namespace)); err != nil {
 		return ctrl.Result{}, err
 	}
-	if active := oldestUnfinished(all.Items); active != ro.Name {
+	// A waiting rollout is planned as if frozen: it shows its counts and assigns nothing.
+	active := oldestUnfinished(all.Items)
+	waiting := active != ro.Name
+	if waiting {
 		log.Info("waiting for another rollout", "rollout", ro.Name, "active", active)
-		return ctrl.Result{RequeueAfter: recheck}, nil // look again: its turn comes without an event
 	}
 
 	var list fleetv1alpha1.FleetClusterList
@@ -108,7 +114,7 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	}
 
 	d := rollout.Plan(rollout.Gate{
-		Target: ro.Spec.TargetVersion, AllowedRing: ro.Spec.AllowedRing, Frozen: ro.Spec.Frozen,
+		Target: ro.Spec.TargetVersion, AllowedRing: ro.Spec.AllowedRing, Frozen: ro.Spec.Frozen || waiting,
 		MaxInFlight: ro.Spec.MaxInFlight, FailureBudget: ro.Spec.FailureBudget,
 		StaleAfter: staleAfter, FailAfter: ro.Spec.FailAfter.Duration, Halted: ro.Status.Halted,
 	}, clusters, time.Now())
@@ -142,7 +148,7 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	for _, name := range d.Assign {
 		// Fail closed: read the gate again before each cluster. If it changed, plan again.
 		var latest fleetv1alpha1.Rollout
-		if err := r.Get(ctx, req.NamespacedName, &latest); err != nil {
+		if err := r.APIReader.Get(ctx, req.NamespacedName, &latest); err != nil {
 			return ctrl.Result{}, client.IgnoreNotFound(err)
 		}
 		if latest.Generation != ro.Generation {

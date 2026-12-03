@@ -56,7 +56,7 @@ var _ = Describe("Rollout Controller", func() {
 		})).To(Succeed())
 	}
 	run := func(name string) fleetv1alpha1.Rollout {
-		r := &RolloutReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()}
+		r := &RolloutReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), APIReader: k8sClient}
 		key := types.NamespacedName{Name: name, Namespace: ns}
 		_, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: key})
 		Expect(err).NotTo(HaveOccurred())
@@ -113,10 +113,13 @@ var _ = Describe("Rollout Controller", func() {
 		time.Sleep(1100 * time.Millisecond) // creation time has one-second precision
 		newRollout("r2", 0)
 
-		waiting := &RolloutReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()}
+		waiting := &RolloutReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), APIReader: k8sClient}
 		res, err := waiting.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: "r2", Namespace: ns}})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(res.RequeueAfter).To(BeNumerically(">", 0)) // it looks again without an event
+		var r2 fleetv1alpha1.Rollout
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "r2", Namespace: ns}, &r2)).To(Succeed())
+		Expect(r2.Status.Pending).To(Equal(int32(1))) // a waiting rollout still shows its counts
 		Expect(desired("a")).To(Equal(oldV))
 		run("r1")
 		Expect(desired("a")).To(Equal(newV))
@@ -133,6 +136,14 @@ var _ = Describe("Rollout Controller", func() {
 		ww, err := client.NewWithWatch(cfg, client.Options{Scheme: k8sClient.Scheme()})
 		Expect(err).NotTo(HaveOccurred())
 		c := interceptor.NewClient(ww, interceptor.Funcs{
+			// Reads of a Rollout act like a stale cache: they never show a freeze.
+			Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+				err := c.Get(ctx, key, obj, opts...)
+				if ro, ok := obj.(*fleetv1alpha1.Rollout); ok && ro.Spec.Frozen {
+					ro.Spec.Frozen, ro.Generation = false, ro.Generation-1
+				}
+				return err
+			},
 			Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
 				if _, ok := obj.(*fleetv1alpha1.FleetCluster); !ok {
 					return c.Update(ctx, obj, opts...)
@@ -140,7 +151,7 @@ var _ = Describe("Rollout Controller", func() {
 				return fn(func() error { return c.Update(ctx, obj, opts...) })
 			},
 		})
-		return &RolloutReconciler{Client: c, Scheme: k8sClient.Scheme()}
+		return &RolloutReconciler{Client: c, Scheme: k8sClient.Scheme(), APIReader: k8sClient}
 	}
 
 	It("stops assigning when the gate is frozen between two cluster writes", func() {

@@ -9,6 +9,8 @@ import (
 const (
 	oldV = "1.4.2"
 	newV = "1.5.0"
+
+	oneFailed = "1 failed, budget 1"
 )
 
 var now = time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
@@ -128,7 +130,7 @@ func TestPlan(t *testing.T) {
 			name:     "a failure at the budget halts and withdraws what has not started",
 			gate:     gate(1, 3),
 			clusters: []Cluster{failed("a", 0), assigned("b", 1), upgrading("c", 1), waiting("d", 1)},
-			want:     Decision{Halted: true, Reason: "1 failed, budget 1", Withdraw: []string{"b"}},
+			want:     Decision{Halted: true, Reason: oneFailed, Withdraw: []string{"b"}},
 		},
 		{
 			name:     "unhealthy for less than the limit is not a failure and keeps its slot",
@@ -146,13 +148,19 @@ func TestPlan(t *testing.T) {
 			name:     "unhealthy before starting is not a failure, and a halt withdraws it",
 			gate:     gate(1, 3),
 			clusters: []Cluster{unhealthyFor(assigned("a", 0), time.Hour), failed("b", 1)},
-			want:     Decision{Halted: true, Reason: "1 failed, budget 1", Withdraw: []string{"a"}},
+			want:     Decision{Halted: true, Reason: oneFailed, Withdraw: []string{"a"}},
 		},
 		{
 			name:     "unhealthy before its turn is parked and the ring continues",
 			gate:     gate(1, 1),
 			clusters: []Cluster{unhealthyFor(waiting("a", 1), time.Hour), waiting("b", 1)},
 			want:     Decision{Parked: []string{"a"}, Assign: []string{"b"}},
+		},
+		{
+			name:     "a finished cluster that stays unhealthy is a failure, whatever its phase",
+			gate:     gate(1, 1),
+			clusters: []Cluster{unhealthyFor(Cluster{Name: "a", Desired: newV, Observed: newV, LastSeen: now}, time.Hour)},
+			want:     Decision{Halted: true, Reason: oneFailed},
 		},
 		{
 			name:     "a halted rollout stays halted even when nothing is failing now",
