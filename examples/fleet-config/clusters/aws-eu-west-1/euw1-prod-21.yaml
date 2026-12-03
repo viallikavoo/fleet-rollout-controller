@@ -3,7 +3,8 @@ name: euw1-prod-21
 environment: prod
 ring: 3
 capacityClass: general
-kubernetesVersion: 1.37.1
+kubernetesVersion: 1.37.1   # the version it is built with; later versions are
+                            # assigned on its record in the cell by a Rollout
 workers:
   replicas: 18
   instanceType: m7i.4xlarge
