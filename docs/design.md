@@ -2,6 +2,12 @@
 
 300 Kubernetes clusters: 120 on bare metal in 6 data centers, 180 on EKS in 3 AWS regions.
 
+## Goals
+
+- **One way to run 300 clusters:** build, upgrade and deliver the same way on bare metal and in AWS
+- **A bad change stops early:** at most 5% of the fleet sees a faulty release
+- **A failure stays at one site:** and workloads keep running while it lasts
+
 ## Architecture
 
 ![Architecture: teams, Git, nine cells and 300 clusters](img/design-architecture.png)
@@ -23,6 +29,19 @@
 | Configuration and drift | one file per cluster in Git · profiles by label · drift corrected automatically | [0003](adr/0003-delivery-rollout-drift.md) |
 | Connectivity and identity | 2 × Direct Connect per data center · Transit Gateway · short-lived credentials | [0004](adr/0004-connectivity-identity-secrets.md) |
 | Capacity and placement | needs matched to cluster labels · failover tiers: warm, ready, on-prem only | [0005](adr/0005-placement-burst-failover.md), [0006](adr/0006-team-interface.md) |
+
+## Alternatives considered
+
+| Decision | Chosen | Considered | Why |
+|---|---|---|---|
+| Cluster lifecycle | OpenTofu foundation + Cluster API | Terraform only · separate tools per side | reconciles continuously; one interface on both sides |
+| Management plane | nine cells, one per site | one central · three regional · six paired | a failure stays at one site; each cell sits next to its servers |
+| Delivery | Argo CD per cell | one central Argo CD · Flux in every cluster | the cell already holds cluster access; one fleet view from metrics |
+| Rollout order | a controller per cell + one gate in Git | one controller above all cells · a pointer per ring | each cell works alone; a rollout can halt inside a ring |
+| Node OS on bare metal | Ubuntu, kubeadm, immutable rules | Talos · Flatcar | the path Metal3 documents; both others stay pilot candidates |
+| Network | 2 × Direct Connect, Transit Gateway, gateways | VPN only · one mesh across the fleet | private capacity; a fleet-wide mesh is one shared failure domain |
+| Workload identity | token federation | stored keys · SPIFFE/SPIRE | short-lived credentials with nothing extra to run |
+| Placement | needs matched to cluster labels | teams name clusters · a multi-cluster scheduler | workloads can move; no extra control plane with access to every cluster |
 
 ## Network between data centers and AWS
 
@@ -72,10 +91,22 @@
 - **CI:** lint, tests, demo, deploy dry-run, end-to-end in kind
 - **Review:** an agent reviews every pull request; a person reads and merges
 
+## Trade-offs
+
+- **Git is in every change:** if Git is unreachable, changes wait; workloads keep running
+- **On-prem depends on AWS for credentials:** in a long link outage, on-prem workloads cannot renew them
+- **Node upgrades reinstall the server:** a service on local disks rebuilds one replica per node
+
+## Assumptions
+
+- **6 hours per cluster:** control plane and nodes; not measured
+- **Drain capacity:** a site can drain 2 or 3 clusters at once; not verified
+- **"A small share":** 5% of the fleet: the first two rings, 15 clusters
+
 ## Scope
 
 - **Simulated:** the 300 clusters, their upgrades and their health reports; the demo runs one cell
 - **Remaining work:** freeze job, promotion check, resume after a halt, cluster records from cluster files
-- **Assumed:** 6 hours per cluster; drain capacity at 2 or 3 clusters at a time is an open check
+- **Built:** the rollout controller, its tests, metrics, CI and the demo
 
 A printable version is in [design.pdf](design.pdf).
