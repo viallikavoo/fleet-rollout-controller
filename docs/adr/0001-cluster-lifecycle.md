@@ -34,6 +34,14 @@ Cluster API reconciles continuously, works on every cluster in parallel and roll
 
 With these providers a node upgrade reinstalls the server. Cluster API's in-place update hooks are alpha and need an update extension that nobody ships for the OS, so this holds for the other options too unless we write one.
 
+## Node drains must always finish
+A node upgrade drains the node first, and a drain can wait forever on a pod disruption budget. Three rules keep upgrades moving:
+- **No blocking budgets.** The platform generates each service's disruption budget from its service file, always allowing at least one pod to move. A policy rejects any budget that allows none.
+- **A time limit per node.** Cluster API's drain timeout is set (it waits forever by default). After it, the node is drained by force and replaced. A critical rollout can set it shorter.
+- **A stuck cluster is visible.** A cluster that passes its progress deadline shows as overdue and raises an alert that names what is blocking it.
+
+A forced drain can briefly interrupt a service that ignored the rules. That is the stated trade for a fleet that can always be patched.
+
 ## Consequences
 - An OS image pipeline to maintain.
 - Node upgrades reinstall servers; they run in parallel across clusters.
