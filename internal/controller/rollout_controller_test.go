@@ -143,7 +143,11 @@ var _ = Describe("Rollout Controller", func() {
 		b := cluster("b", 0)
 		newRollout("r1", 0)
 		time.Sleep(1100 * time.Millisecond) // creation time has one-second precision
-		newRollout("r2", 0)                 // same target, waiting behind r1
+		past := metav1.Time{Time: time.Now().Add(-time.Hour)}
+		Expect(k8sClient.Create(ctx, &fleetv1alpha1.Rollout{ // same target, waiting behind r1, deadline passed
+			ObjectMeta: metav1.ObjectMeta{Name: "r2", Namespace: ns},
+			Spec:       fleetv1alpha1.RolloutSpec{TargetVersion: newV, Deadline: &past},
+		})).To(Succeed())
 		for _, c := range []*fleetv1alpha1.FleetCluster{a, b} {
 			c.Spec.DesiredVersion = newV
 			Expect(k8sClient.Update(ctx, c)).To(Succeed())
@@ -154,7 +158,8 @@ var _ = Describe("Rollout Controller", func() {
 
 		ro := run("r2")
 		Expect(ro.Status.Halted).To(BeFalse())
-		Expect(desired("b")).To(Equal(newV)) // not withdrawn by the waiting rollout
+		Expect(desired("b")).To(Equal(newV))   // not withdrawn by the waiting rollout
+		Expect(ro.Status.Overdue).To(BeTrue()) // a waiting rollout still shows a missed deadline
 	})
 
 	// onClusterUpdate returns a reconciler whose cluster writes go through fn.

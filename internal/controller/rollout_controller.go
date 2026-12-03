@@ -126,6 +126,7 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	if waiting {
 		ro.Status.Pending, ro.Status.Upgrading = d.Counts.Pending, d.Counts.Upgrading
 		ro.Status.Done, ro.Status.Failed, ro.Status.Parked = d.Counts.Done, d.Counts.Failed, d.Counts.Parked
+		ro.Status.Overdue = overdue(&ro, allDone(d, len(clusters)), now)
 		if err := r.Status().Update(ctx, &ro); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -205,14 +206,21 @@ func (r *RolloutReconciler) setStatus(ctx context.Context, ro *fleetv1alpha1.Rol
 	}
 
 	// Complete: every cluster is done and the last ring has soaked.
-	allDone := total > 0 && int(d.Counts.Done) == total
-	st.Overdue = ro.Spec.Deadline != nil && now.After(ro.Spec.Deadline.Time) && !allDone
-	if allDone && soaked {
+	done := allDone(d, total)
+	st.Overdue = overdue(ro, done, now)
+	if done && soaked {
 		meta.SetStatusCondition(&st.Conditions, metav1.Condition{
 			Type: conditionComplete, Status: metav1.ConditionTrue, Reason: "AllClustersDone",
 		})
 		log.Info("complete", "rollout", ro.Name)
 	}
+}
+
+func allDone(d rollout.Decision, total int) bool { return total > 0 && int(d.Counts.Done) == total }
+
+// overdue: the deadline has passed and clusters are not all done.
+func overdue(ro *fleetv1alpha1.Rollout, done bool, now time.Time) bool {
+	return ro.Spec.Deadline != nil && now.After(ro.Spec.Deadline.Time) && !done
 }
 
 // oldestUnfinished returns the name of the rollout whose turn it is.

@@ -251,9 +251,11 @@ func TestPlanRingDone(t *testing.T) {
 		want     bool
 	}{
 		{"all done", []Cluster{done("a", 0), done("b", 1), waiting("c", 2)}, true},
-		{"parked clusters do not hold the ring back", []Cluster{done("a", 0), silent(waiting("b", 1))}, true},
+		{"parked clusters do not hold the ring back", []Cluster{done("a", 1), silent(waiting("b", 1))}, true},
 		{"one still upgrading", []Cluster{done("a", 0), upgrading("b", 1)}, false},
 		{"stale health does not count", []Cluster{done("a", 0), silent(done("b", 1))}, false},
+		{"a parked gate ring gives no evidence, even when lower rings are done",
+			[]Cluster{done("a", 0), silent(waiting("b", 1))}, false},
 		{"a ring that is all parked gives no evidence", []Cluster{silent(waiting("a", 0))}, false},
 	}
 	for _, tt := range tests {

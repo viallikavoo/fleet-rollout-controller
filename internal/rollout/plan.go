@@ -45,7 +45,7 @@ type Decision struct {
 	Withdraw []string // take the target back: assigned but not started
 	Rollback []string // on a halt: give these the previous version again
 	Parked   []string // unreachable or unhealthy before their turn; skipped for now
-	RingDone bool     // every cluster inside the gate is done or parked
+	RingDone bool     // inside the gate all are done or parked, and the gate ring has one done
 	Halted   bool
 	Reason   string
 	Counts   Counts
@@ -66,7 +66,7 @@ type Decision struct {
 func Plan(g Gate, clusters []Cluster, now time.Time) Decision {
 	var d Decision
 	var waiting, notStarted, started []Cluster
-	inFlight, inGate, doneInGate := int32(0), int32(0), int32(0)
+	inFlight, inGate, doneInGate, doneAtGate := int32(0), int32(0), int32(0), int32(0)
 
 	for _, c := range clusters {
 		reachable := now.Sub(c.LastSeen) <= g.StaleAfter
@@ -97,6 +97,9 @@ func Plan(g Gate, clusters []Cluster, now time.Time) Decision {
 			if c.Ring <= g.AllowedRing {
 				doneInGate++
 			}
+			if c.Ring == g.AllowedRing {
+				doneAtGate++
+			}
 		case assigned:
 			d.Counts.Upgrading++ // upgrading, silent, or unhealthy for less than FailAfter
 			inFlight++
@@ -114,7 +117,8 @@ func Plan(g Gate, clusters []Cluster, now time.Time) Decision {
 		}
 	}
 
-	d.RingDone = doneInGate > 0 && doneInGate+d.Counts.Parked == inGate
+	// The gate ring itself must give evidence: at least one of its clusters is done.
+	d.RingDone = doneAtGate > 0 && doneInGate+d.Counts.Parked == inGate
 
 	if g.Halted || d.Counts.Failed >= g.FailureBudget {
 		return halt(d, g, notStarted, started)
