@@ -1,112 +1,101 @@
 # Fleet platform design
 
-300 Kubernetes clusters: 120 on bare metal in 6 data centers, 180 on EKS in 3 AWS regions.
+## Context
 
-## Goals
+The fleet is 300 Kubernetes clusters: 120 on bare metal in 6 data centers and 180 on EKS in 3 AWS regions. Application teams should be able to deploy without choosing a cluster, a site or a provider. This document describes how the fleet is built, changed and operated. Every decision has a record (ADR) with the options that were scored.
 
-- **One way to run 300 clusters:** build, upgrade and deliver the same way on bare metal and in AWS
-- **A bad change stops early:** at most 5% of the fleet sees a faulty release
-- **A failure stays at one site:** and workloads keep running while it lasts
+**Goals**
 
-## Architecture
+- Clusters are created, upgraded and retired the same way on both sides.
+- A faulty change reaches at most 5% of the fleet before it stops.
+- A failure in the management layer stays at one site, and workloads keep running.
+- Teams state what a service needs; the platform decides where it runs.
+
+**Non-goals**
+
+- A second cloud provider.
+- Moving application data between sites: each service chooses its own data pattern.
+- One service mesh across all 300 clusters.
+
+## The design
 
 ![Architecture: teams, Git, nine cells and 300 clusters](img/design-architecture.png)
 
-- **One cell, one site:** a cell failure pauses changes at that site
-- **Workloads keep running:** clusters run without their cell
-- **Growth:** add a cell from the same template
+- **Git** holds the desired state of the fleet, and one rollout file that acts as the gate for every change.
+- **Nine cells.** A cell is one management cluster for one site: one per data center and one per AWS region. It runs Argo CD, Cluster API and the rollout controller for the 20 or 60 clusters at its site.
+- **Cluster API** builds and upgrades every cluster: Metal3 with Ubuntu on bare metal, EKS in AWS. A node change is a new image, and nodes are replaced.
+- **Application teams** write one file per service that states what it needs. A placer picks the clusters and Argo CD deploys it.
+- **If a cell fails,** changes pause at that one site. Workloads keep running.
 
 ## Cells and rings
 
 ![Nine cells as columns and four rings as bands](img/design-cells.png)
 
-## The five areas
+A **cell** is where a cluster lives. A **ring** is when it gets a change. Every change goes out in four rings that cut across the cells: 3 canaries, then 12, 75 and 210 clusters. A ring must stay healthy for a set time (the soak) before the next one starts.
+
+## Decisions
 
 | Area | Decision | ADR |
 |---|---|---|
-| Cluster lifecycle | OpenTofu: foundation and the nine cells · Cluster API: every cluster · nodes replaced with a new image | [0001](adr/0001-cluster-lifecycle.md), [0002](adr/0002-management-plane.md) |
-| Workload delivery | Argo CD per cell delivers · rollout controller per cell sets the order · one rollout file in Git is the gate | [0003](adr/0003-delivery-rollout-drift.md) |
-| Configuration and drift | one file per cluster in Git · profiles by label · drift corrected automatically | [0003](adr/0003-delivery-rollout-drift.md) |
-| Connectivity and identity | 2 × Direct Connect per data center · Transit Gateway · short-lived credentials | [0004](adr/0004-connectivity-identity-secrets.md) |
-| Capacity and placement | needs matched to cluster labels · failover tiers: warm, ready, on-prem only | [0005](adr/0005-placement-burst-failover.md), [0006](adr/0006-team-interface.md) |
-
-## Alternatives considered
-
-| Decision | Chosen | Considered | Why |
-|---|---|---|---|
-| Cluster lifecycle | OpenTofu foundation + Cluster API | Terraform only · separate tools per side | reconciles continuously; one interface on both sides |
-| Management plane | nine cells, one per site | one central · three regional · six paired | a failure stays at one site; each cell sits next to its servers |
-| Delivery | Argo CD per cell | one central Argo CD · Flux in every cluster | the cell already holds cluster access; one fleet view from metrics |
-| Rollout order | a controller per cell + one gate in Git | one controller above all cells · a pointer per ring | each cell works alone; a rollout can halt inside a ring |
-| Node OS on bare metal | Ubuntu, kubeadm, immutable rules | Talos · Flatcar | the path Metal3 documents; both others stay pilot candidates |
-| Network | 2 × Direct Connect, Transit Gateway, gateways | VPN only · one mesh across the fleet | private capacity; a fleet-wide mesh is one shared failure domain |
-| Workload identity | token federation | stored keys · SPIFFE/SPIRE | short-lived credentials with nothing extra to run |
-| Placement | needs matched to cluster labels | teams name clusters · a multi-cluster scheduler | workloads can move; no extra control plane with access to every cluster |
+| Cluster lifecycle | OpenTofu owns what outlives a cluster: accounts, networks and the nine cells. Cluster API owns the clusters, with one interface on both sides. A cluster is created by a pull request and retired by two reviewed changes. | [0001](adr/0001-cluster-lifecycle.md), [0002](adr/0002-management-plane.md) |
+| Workload delivery | Argo CD in each cell delivers. The rollout controller in each cell decides the order: ring by ring, a set number of clusters at a time. One rollout file in Git is the gate for the whole fleet. | [0003](adr/0003-delivery-rollout-drift.md) |
+| Configuration and drift | One short file per cluster in Git. Profiles are applied by label. Drift is corrected automatically, and production changes only go through Git. | [0003](adr/0003-delivery-rollout-drift.md) |
+| Connectivity and identity | Two private links per data center into a Transit Gateway in each region. Workloads get short-lived credentials. Secrets come from AWS Secrets Manager. | [0004](adr/0004-connectivity-identity-secrets.md) |
+| Capacity and placement | A placer matches service needs to cluster labels and free capacity, and writes the placement to Git. Each service picks a failover tier: warm (a small live copy in AWS), ready (deployed, scaled to zero) or on-prem only. | [0005](adr/0005-placement-burst-failover.md), [0006](adr/0006-team-interface.md) |
 
 ## Network between data centers and AWS
 
 ![Network between data centers and AWS](img/design-network.png)
 
-- **Workload identity:** token federation on-prem, Pod Identity on EKS
-- **Secrets:** External Secrets, from AWS Secrets Manager
-- **Cluster to cluster:** traffic goes through gateways
+## How a change rolls out
 
-## From a rollout file to an upgraded cluster
+1. A person merges a Rollout file: the target version, the limits, and the highest ring that may go.
+2. In each cell the rollout controller picks the next clusters and sets the version on their records.
+3. The cell applies it. Cluster API upgrades the control plane, then replaces the nodes. Argo CD delivers an add-on.
+4. The cell reports each cluster's version and health. A cluster that stays healthy counts as done.
+5. When the ring has stayed healthy for the soak time, a reviewed change raises the gate to the next ring.
 
-![Five steps from a rollout file to an upgraded cluster](img/design-flow.png)
-
-## Scenario: critical CVE in 14 days
+## The scenario
 
 ![Ring sizes and the 14-day timeline](img/design-cve.png)
 
-- **21 at once:** 2 per data center cell, 3 per region cell
-- **6 hours per cluster:** assumed: control plane, then nodes
-- **Demo: day 9 of 14:** 300 simulated clusters
+- **A critical CVE in 14 days.** 21 clusters upgrade at once: 2 per data center cell and 3 per region cell. Each ring soaks for a day, and two days are kept as buffer. A Kubernetes version is fixed forward, not rolled back.
+- **A bad add-on.** It goes one cluster at a time. The first canary turns unhealthy, so its cell halts and the fleet is frozen in Git. Clusters that had not started are withdrawn and the previous version is put back. At most 3 of 300 clusters are affected; 15 if the fault only shows after ring 1.
+- **12 on-prem clusters unreachable.** A cluster that stops reporting is treated as unknown: not done, not broken. Before its turn it is parked and the others continue. During its upgrade it keeps its place until it reports. Parked clusters upgrade when they return.
 
-## Scenario: bad add-on, and 12 unreachable clusters
+## Alternatives considered
 
-![A bad add-on in five steps; two cases for a cluster that stops reporting](img/design-events.png)
+| Decision | Chosen | Considered | Why |
+|---|---|---|---|
+| Cluster lifecycle | OpenTofu foundation + Cluster API | Terraform only; separate tools per side | It reconciles continuously and gives one interface on both sides. |
+| Management plane | Nine cells, one per site | One central; three regional; six paired | A failure stays at one site, and each cell sits next to its servers. |
+| Delivery | Argo CD per cell | One central Argo CD; Flux in every cluster | The cell already holds cluster access; the fleet view comes from metrics. |
+| Rollout order | A controller per cell and one gate in Git | One controller above all cells; a pointer per ring | Each cell works alone, and a rollout can halt inside a ring. |
+| Node OS on bare metal | Ubuntu and kubeadm, with immutable rules | Talos; Flatcar | It is the path Metal3 documents. Both others stay pilot candidates. |
+| Workload identity | Token federation | Stored keys; SPIFFE/SPIRE | Short-lived credentials, with nothing extra to run. |
+| Placement | Needs matched to cluster labels | Teams name clusters; a multi-cluster scheduler | Workloads can move, and no extra control plane reaches every cluster. |
 
-- **Counted as unknown:** a silent cluster leaves the failure budget untouched
-- **Catch-up:** returning clusters upgrade within the limit
-- **Demo:** 1 of 300 reached; 12 parked, then done
-
-## Focus areas
+## The five focus areas
 
 | Focus area | How the design answers it |
 |---|---|
-| Resiliency and blast radius | nine independent cells · rings and a failure budget bound a release · frozen gate: new work waits |
-| Scalability of the management plane | a cell manages 20 or 60 clusters at any fleet size · growth is another cell |
-| Observability | every cell sends metrics to one store · one dashboard: progress, versions, parked, drift |
-| Security and consistency | the same profiles on both sides, applied by label · production changes go through Git · short-lived credentials |
-| Operability and day-2 | each operation is a reviewed change ([0008](adr/0008-fleet-visibility-operations.md)) · node drains have a time limit · cells upgraded one by one |
+| Resiliency and blast radius | Nine independent cells. Rings and a failure budget limit how far a release goes. With the gate frozen, new work waits. |
+| Scalability of the management plane | A cell manages 20 or 60 clusters whatever the fleet size. Growth is another cell from the same template. |
+| Observability | Every cell sends metrics to one store. One dashboard shows rollout progress, versions, parked clusters and drift. |
+| Security and consistency | The same profiles apply on both sides. Production changes go through Git. Credentials are short-lived. |
+| Operability and day-2 | Starting, promoting, stopping and retiring are reviewed changes ([0008](adr/0008-fleet-visibility-operations.md)). Node drains have a time limit. |
 
 ## Prototype and workflow
 
-- **Rollout controller:** built with kubebuilder; the rules are one pure function, Plan() ([0009](adr/0009-prototype-scope.md))
-- **Signals:** JSON logs on STDOUT, 5 metrics on /metrics
-- **make demo:** 300 simulated clusters: done on day 9 of 14, 1 of 300 exposed, 12 parked then done
+- **Prototype:** the rollout controller ([0009](adr/0009-prototype-scope.md)), built with kubebuilder. It reads two kinds of objects, Rollout (the gate) and FleetCluster (one record per cluster). All rules are in one pure function, `Plan()`. It logs JSON to STDOUT and serves metrics.
+- **Demo:** `make demo` runs the controller against 300 simulated clusters with a clock it moves forward. The upgrade finishes on day 9 of 14, the bad add-on reaches 1 cluster, and the 12 unreachable clusters are parked and catch up.
+- **Workflow:** trunk-based, one small pull request per change, squash merge, signed commits. CI runs lint, tests, the demo, a build, a deploy dry-run and an end-to-end run. An agent reviews every pull request; a person reads and merges.
 
-- **Trunk-based:** one small pull request per change, squash merge, signed commits
-- **CI:** lint, tests, demo, deploy dry-run, end-to-end in kind
-- **Review:** an agent reviews every pull request; a person reads and merges
+## Trade-offs, assumptions and scope
 
-## Trade-offs
-
-- **Git is in every change:** if Git is unreachable, changes wait; workloads keep running
-- **On-prem depends on AWS for credentials:** in a long link outage, on-prem workloads cannot renew them
-- **Node upgrades reinstall the server:** a service on local disks rebuilds one replica per node
-
-## Assumptions
-
-- **6 hours per cluster:** control plane and nodes; not measured
-- **Drain capacity:** a site can drain 2 or 3 clusters at once; not verified
-- **"A small share":** 5% of the fleet: the first two rings, 15 clusters
-
-## Scope
-
-- **Simulated:** the 300 clusters, their upgrades and their health reports; the demo runs one cell
-- **Remaining work:** freeze job, promotion check, resume after a halt, cluster records from cluster files
-- **Built:** the rollout controller, its tests, metrics, CI and the demo
+- **Trade-offs:** every change depends on Git, so if Git is unreachable, changes wait. In a long link outage, on-prem workloads cannot renew AWS credentials. Node upgrades reinstall the server, so a service on local disks rebuilds one replica per node.
+- **Assumed, not measured:** a cluster upgrade takes up to 6 hours; a site can drain 2 or 3 clusters at once.
+- **Built:** the rollout controller, its tests, metrics, CI and the demo. The 300 clusters, their upgrades and their health reports are simulated, and the demo runs one cell.
+- **Remaining work:** the fleet freeze job, the promotion check, a check that the gate was refreshed from Git, a limit per cell, cluster records generated from cluster files, and the placer.
 
 A printable version is in [design.pdf](design.pdf).
