@@ -7,7 +7,7 @@ The fleet is 300 Kubernetes clusters: 120 on bare metal in 6 data centers and 18
 **Goals**
 
 - Clusters are created, upgraded and retired the same way on both sides.
-- A faulty change reaches at most 5% of the fleet before it stops.
+- A faulty change that shows in the first two rings reaches at most 5% of the fleet.
 - A failure in the management layer stays at one site, and workloads keep running.
 - Teams state what a service needs; the platform decides where it runs.
 
@@ -94,7 +94,7 @@ A **cell** is where a cluster lives. A **ring** is when it gets a change. Every 
 ## Trade-offs, assumptions and scope
 
 - **Trade-offs:** every change depends on Git, so if Git is unreachable, changes wait. In a long link outage, on-prem workloads cannot renew AWS credentials. Node upgrades reinstall the server, so a service on local disks rebuilds one replica per node.
-- **Assumed, not measured:** a cluster upgrade takes up to 6 hours; a site can drain 2 or 3 clusters at once.
+- **Assumed, not measured:** a cluster upgrade takes up to 6 hours; a site can drain 2 or 3 clusters at once. A fault that only shows after ring 1 is limited by the failure budget, not by the 5%.
 - **Built:** the rollout controller, its tests, metrics, CI and the demo. The 300 clusters, their upgrades and their health reports are simulated, and the demo runs one cell.
 - **Remaining work:** the fleet freeze job, the promotion check, a check that the gate was refreshed from Git, a limit per cell, cluster records generated from cluster files, and the placer.
 
