@@ -69,7 +69,7 @@ For parked clusters:
 - After a halt, a returning cluster gets nothing new.
 - Parked clusters count against the deadline. The dashboard shows them as overdue.
 
-If a whole data center is cut off, its cell cannot refresh the gate from Git. It starts nothing new and continues when the link returns. The other cells are not affected.
+If a whole data center is cut off, its cell cannot refresh the gate from Git. It starts nothing new and continues when the link returns. The other cells keep working on the rings already allowed. The gate does not move to the next ring while a cell with clusters in the current ring is silent, unless an operator records an exception for it (0003).
 
 For the CVE: twelve clusters in one data center need about 36 hours at two at a time. They must be back by day 12 to finish in time. If they are not:
 - An alert fires when a parked cluster can no longer finish before the deadline.

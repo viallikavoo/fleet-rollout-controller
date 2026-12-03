@@ -48,7 +48,11 @@ Rules every controller enforces:
 
 The 5% limit (assumption A2) is a fleet-wide rule, so it is met by ring sizes, not by any one controller: rings 0 and 1 are 3 and 12 clusters, 15 in total, spread over the cells. Even if every cell starts at once, a release cannot reach more than 15 clusters before the gate moves. A fault that shows later is contained by each cell's failure budget and by the fleet freeze.
 
-Promotion to the next ring is a reviewed change to the gate. A required check blocks it until the soak time has passed and no fleet alert is firing. It can be automated later by having a job open that change.
+Promotion to the next ring is a reviewed change to the gate. A required check allows it only when:
+- every cell that has clusters in the current ring reports, with fresh metrics, that its part of the ring has soaked healthy, and
+- no fleet alert is firing.
+
+A cell that is silent does not count as done. It blocks the promotion until it reports again or an operator records an exception for it. Promotion can be automated later by having a job open that change.
 
 ### Where the controller runs
 *Scored 1 to 5, higher is better. Total out of 25.*
