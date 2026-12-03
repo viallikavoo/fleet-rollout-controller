@@ -1,0 +1,33 @@
+# Generated from clusters/dc1/dc1-prod-07.yaml. Cluster API in the dc1 cell
+# builds and upgrades the cluster from this. Illustrative: pin the API
+# versions to the Cluster API release in use.
+apiVersion: cluster.x-k8s.io/v1beta2
+kind: Cluster
+metadata:
+  name: dc1-prod-07
+  namespace: fleet
+  labels:
+    fleet.example.com/site: dc1
+    fleet.example.com/provider: onprem
+    fleet.example.com/ring: "2"
+    fleet.example.com/environment: prod
+    fleet.example.com/capacity-class: cpu-fast
+spec:
+  topology:
+    classRef:
+      name: onprem-metal3-ubuntu     # one template for every bare-metal cluster
+    version: v1.37.1                 # follows the FleetCluster's desiredVersion
+    controlPlane:
+      replicas: 3
+    workers:
+      machineDeployments:
+        - class: worker
+          name: workers
+          replicas: 24
+    variables:
+      - name: hardwareClass
+        value: r760-nvme
+      - name: nodeDrainTimeout       # node drains must always finish (ADR 0001)
+        value: 30m
+      - name: nodeVolumeDetachTimeout
+        value: 10m
