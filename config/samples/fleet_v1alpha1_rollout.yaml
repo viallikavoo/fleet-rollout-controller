@@ -1,0 +1,11 @@
+apiVersion: fleet.example.com/v1alpha1
+kind: Rollout
+metadata:
+  name: addon-1-5-0
+spec:
+  targetVersion: 1.5.0
+  previousVersion: 1.4.2
+  allowedRing: 0
+  soak: 24h
+  failureBudget: 1
+  maxInFlight: 1

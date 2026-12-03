@@ -1,0 +1,113 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: fleetclusters.fleet.example.com
+spec:
+  group: fleet.example.com
+  names:
+    kind: FleetCluster
+    listKind: FleetClusterList
+    plural: fleetclusters
+    singular: fleetcluster
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.site
+      name: Site
+      type: string
+    - jsonPath: .spec.ring
+      name: Ring
+      type: integer
+    - jsonPath: .spec.desiredVersion
+      name: Desired
+      type: string
+    - jsonPath: .status.observedVersion
+      name: Observed
+      type: string
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: FleetCluster is the Schema for the fleetclusters API
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: spec defines the desired state of FleetCluster
+            properties:
+              desiredVersion:
+                description: desiredVersion is set by the rollout controller, one
+                  cluster at a time.
+                type: string
+              provider:
+                description: provider is where the cluster runs.
+                enum:
+                - onprem
+                - aws
+                type: string
+              ring:
+                description: ring orders the cluster in a rollout. Ring 0 goes first.
+                format: int32
+                minimum: 0
+                type: integer
+              site:
+                description: site is the data center or cloud region the cluster lives
+                  in.
+                minLength: 1
+                type: string
+            required:
+            - provider
+            - ring
+            - site
+            type: object
+          status:
+            description: status defines the observed state of FleetCluster
+            properties:
+              healthy:
+                description: healthy is the cluster's own health report.
+                type: boolean
+              lastSeen:
+                description: lastSeen is when the cluster last reported. Old means
+                  unreachable.
+                format: date-time
+                type: string
+              observedVersion:
+                description: observedVersion is the version the cluster runs.
+                type: string
+              phase:
+                description: phase is where the cluster is in the current rollout.
+                enum:
+                - Pending
+                - Upgrading
+                - Done
+                - Failed
+                - Parked
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

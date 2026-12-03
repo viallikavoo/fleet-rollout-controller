@@ -1,0 +1,8 @@
+apiVersion: fleet.example.com/v1alpha1
+kind: FleetCluster
+metadata:
+  name: dc1-01
+spec:
+  site: dc1
+  provider: onprem
+  ring: 0

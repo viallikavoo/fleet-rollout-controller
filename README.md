@@ -1,3 +1,47 @@
 # fleet-rollout-controller
 
-Prototype rollout controller for a hybrid Kubernetes fleet. Work in progress.
+A prototype rollout controller for a fleet of 300 Kubernetes clusters, on-prem and in AWS. Its job, once built: roll a change across the fleet ring by ring, one cluster at a time, halt when failures reach a budget, and park clusters it cannot reach.
+
+The design is in [docs/adr](docs/adr). This controller implements the rollout rules of [ADR 0003](docs/adr/0003-delivery-rollout-drift.md). Its scope is set in [ADR 0009](docs/adr/0009-prototype-scope.md).
+
+**Status: skeleton.** The resource kinds, logging, metrics and the workflow are in place. None of the rollout rules are implemented yet; the reconcile loop only reads a rollout and logs it.
+
+## The two resource kinds
+![FleetCluster and Rollout: their fields and how they work together](docs/img/resource-kinds.png)
+
+## What is here
+
+| Path | What it is |
+|---|---|
+| `api/v1alpha1/*_types.go` | The two resource kinds: `FleetCluster` (one record per cluster) and `Rollout` (one change and its rules). Hand-written. |
+| `internal/controller/` | The reconcile loop. Hand-written. |
+| `cmd/main.go` | Starts the manager, which runs the controller and serves metrics and health checks. Generated, with JSON logging on stdout set by hand. |
+| `api/v1alpha1/zz_generated.deepcopy.go` | Copy functions every Kubernetes type needs. Generated. |
+| `config/crd/` | Teaches Kubernetes the two kinds. Generated from the Go types. |
+| `config/rbac/` | The controller's permissions. Generated from comments above the reconcile function. |
+| `config/manager/`, `config/default/` | The Deployment and the Kustomize glue. Generated. |
+| `test/e2e/` | Runs the image in a throwaway cluster and checks it starts, logs JSON and serves metrics. Generated, plus one check. |
+| `Makefile`, `Dockerfile` | Build, test and image targets. Generated, plus a few repo targets at the end. |
+| `scripts/`, `.claude/` | The agent review flow, see [CONTRIBUTING.md](CONTRIBUTING.md). |
+
+Generated means produced by [kubebuilder](https://book.kubebuilder.io/), the standard tool for writing Kubernetes controllers. The library underneath (controller-runtime) watches resources, calls the reconcile loop when something changes, retries with backoff, exposes metrics and handles leader election.
+
+## Run the checks
+
+```sh
+make ci               # lint, unit and API tests, shell lint
+make deploy-dry-run   # server-side dry-run of the install against your current cluster
+make test-e2e         # needs Docker and kind: builds the image and runs it in a throwaway cluster
+```
+
+Go is pinned to 1.26 in the Makefile, the release the scaffold and the linter support.
+
+## Signals
+
+- **Logs:** JSON on stdout.
+- **Metrics:** `/metrics`, served over HTTPS with authentication, including the built-in controller metrics.
+- **Health:** `/healthz` and `/readyz`.
+
+## How this was built
+
+AI agents write and review the code. A human makes every design decision and merges every change. See [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
