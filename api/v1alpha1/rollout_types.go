@@ -25,12 +25,27 @@ import (
 // NOTE: json tags are required.  Any new fields you add must have json tags for the fields to be serialized.
 
 // RolloutSpec describes one change and the rules for rolling it out.
+// It is the gate every cell reads from Git.
 type RolloutSpec struct {
 	// targetVersion is the version to roll out.
 	// +kubebuilder:validation:MinLength=1
 	TargetVersion string `json:"targetVersion"`
 
-	// soak is how long a ring must stay healthy before the next ring starts.
+	// previousVersion is what rollback returns to. Leave empty for changes
+	// that cannot be rolled back, such as a Kubernetes version.
+	// +optional
+	PreviousVersion string `json:"previousVersion,omitempty"`
+
+	// maxRing is the gate: only clusters in this ring or lower may be assigned.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	MaxRing int32 `json:"maxRing,omitempty"`
+
+	// frozen stops every new assignment. Set by a person or by the fleet freeze job.
+	// +optional
+	Frozen bool `json:"frozen,omitempty"`
+
+	// soak is how long a ring must stay healthy before it counts as soaked.
 	// +optional
 	Soak metav1.Duration `json:"soak,omitempty"`
 
@@ -49,21 +64,14 @@ type RolloutSpec struct {
 	// deadline is when every cluster should be done.
 	// +optional
 	Deadline *metav1.Time `json:"deadline,omitempty"`
-
-	// paused stops new assignments without halting the rollout.
-	// +optional
-	Paused bool `json:"paused,omitempty"`
 }
 
 // RolloutStatus is the controller's record of progress. It survives restarts.
 type RolloutStatus struct {
-	// currentRing is the ring being rolled out.
+	// soakedRings lists the rings that have stayed healthy for the soak time.
+	// +listType=set
 	// +optional
-	CurrentRing int32 `json:"currentRing,omitempty"`
-
-	// soakStartedAt is when the current ring finished and its soak began.
-	// +optional
-	SoakStartedAt *metav1.Time `json:"soakStartedAt,omitempty"`
+	SoakedRings []int32 `json:"soakedRings,omitempty"`
 
 	// halted is true once the failure budget is reached.
 	// +optional
@@ -95,7 +103,8 @@ type RolloutStatus struct {
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:printcolumn:name="Target",type=string,JSONPath=`.spec.targetVersion`
-// +kubebuilder:printcolumn:name="Ring",type=integer,JSONPath=`.status.currentRing`
+// +kubebuilder:printcolumn:name="Gate",type=integer,JSONPath=`.spec.maxRing`
+// +kubebuilder:printcolumn:name="Frozen",type=boolean,JSONPath=`.spec.frozen`
 // +kubebuilder:printcolumn:name="Done",type=integer,JSONPath=`.status.done`
 // +kubebuilder:printcolumn:name="Failed",type=integer,JSONPath=`.status.failed`
 // +kubebuilder:printcolumn:name="Parked",type=integer,JSONPath=`.status.parked`

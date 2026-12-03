@@ -4,6 +4,8 @@ metadata:
   name: addon-1-5-0
 spec:
   targetVersion: 1.5.0
+  previousVersion: 1.4.2
+  maxRing: 0
   soak: 24h
   failureBudget: 1
   maxInFlight: 1

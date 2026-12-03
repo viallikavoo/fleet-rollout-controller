@@ -18,9 +18,12 @@ spec:
     - jsonPath: .spec.targetVersion
       name: Target
       type: string
-    - jsonPath: .status.currentRing
-      name: Ring
+    - jsonPath: .spec.maxRing
+      name: Gate
       type: integer
+    - jsonPath: .spec.frozen
+      name: Frozen
+      type: boolean
     - jsonPath: .status.done
       name: Done
       type: integer
@@ -69,18 +72,30 @@ spec:
                 format: int32
                 minimum: 1
                 type: integer
+              frozen:
+                description: frozen stops every new assignment. Set by a person or
+                  by the fleet freeze job.
+                type: boolean
               maxInFlight:
                 default: 1
                 description: maxInFlight is how many clusters may upgrade at once.
                 format: int32
                 minimum: 1
                 type: integer
-              paused:
-                description: paused stops new assignments without halting the rollout.
-                type: boolean
+              maxRing:
+                description: 'maxRing is the gate: only clusters in this ring or lower
+                  may be assigned.'
+                format: int32
+                minimum: 0
+                type: integer
+              previousVersion:
+                description: |-
+                  previousVersion is what rollback returns to. Leave empty for changes
+                  that cannot be rolled back, such as a Kubernetes version.
+                type: string
               soak:
-                description: soak is how long a ring must stay healthy before the
-                  next ring starts.
+                description: soak is how long a ring must stay healthy before it counts
+                  as soaked.
                 type: string
               targetVersion:
                 description: targetVersion is the version to roll out.
@@ -152,10 +167,6 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
-              currentRing:
-                description: currentRing is the ring being rolled out.
-                format: int32
-                type: integer
               done:
                 format: int32
                 type: integer
@@ -175,11 +186,14 @@ spec:
                 description: Cluster counts per phase.
                 format: int32
                 type: integer
-              soakStartedAt:
-                description: soakStartedAt is when the current ring finished and its
-                  soak began.
-                format: date-time
-                type: string
+              soakedRings:
+                description: soakedRings lists the rings that have stayed healthy
+                  for the soak time.
+                items:
+                  format: int32
+                  type: integer
+                type: array
+                x-kubernetes-list-type: set
               upgrading:
                 format: int32
                 type: integer
