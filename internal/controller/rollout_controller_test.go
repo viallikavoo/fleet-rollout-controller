@@ -207,6 +207,14 @@ var _ = Describe("Rollout Controller", func() {
 		Expect(k8sClient.Status().Update(ctx, a)).To(Succeed())
 		Expect(pass().Status.SoakStart).NotTo(BeNil()) // the soak starts
 
+		By("a soak saved without a record of the last pass starts again")
+		var saved fleetv1alpha1.Rollout
+		Expect(k8sClient.Get(ctx, key, &saved)).To(Succeed())
+		saved.Status.LastPass = nil
+		Expect(k8sClient.Status().Update(ctx, &saved)).To(Succeed())
+		Expect(pass().Status.SoakStart).To(BeNil())
+		Expect(pass().Status.SoakStart).NotTo(BeNil())
+
 		clk.Step(time.Hour) // the controller was down for an hour; the cluster reports fresh again
 		a.Status.LastSeen = &metav1.Time{Time: clk.Now()}
 		Expect(k8sClient.Status().Update(ctx, a)).To(Succeed())

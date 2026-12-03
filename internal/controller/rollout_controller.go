@@ -204,7 +204,8 @@ func (r *RolloutReconciler) setStatus(ctx context.Context, ro *fleetv1alpha1.Rol
 
 	// A long gap since the last pass (the controller was down) means health
 	// was not watched during it, so it cannot count toward the soak.
-	unwatched := st.LastPass != nil && now.Sub(st.LastPass.Time) > staleAfter
+	// A soak saved before this was recorded has no history, so it starts again too.
+	unwatched := (st.LastPass == nil && st.SoakStart != nil) || (st.LastPass != nil && now.Sub(st.LastPass.Time) > staleAfter)
 	if st.LastPass == nil || now.Sub(st.LastPass.Time) >= recheck {
 		st.LastPass = &metav1.Time{Time: now}
 	}

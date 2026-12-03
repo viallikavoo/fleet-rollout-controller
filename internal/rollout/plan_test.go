@@ -164,7 +164,7 @@ func TestPlan(t *testing.T) {
 			gate:     withPrevious,
 			clusters: []Cluster{done("a", 0), failed("b", 1), assigned("c", 1), waiting("d", 1)},
 			want: Decision{Halted: true, Reason: oneFailed,
-				Withdraw: []string{"c"}, Rollback: []string{"a", "b"}},
+				Withdraw: []string{"c"}, Rollback: []string{"b", "a"}}, // b still holds a slot, so it goes first
 		},
 		{
 			name:     "a finished cluster that stays unhealthy is a failure, whatever its phase",
@@ -177,6 +177,12 @@ func TestPlan(t *testing.T) {
 			gate:     func() Gate { g := gate(1, 1); g.Previous = oldV; return g }(),
 			clusters: []Cluster{done("a", 0), done("b", 1), failed("c", 1)},
 			want:     Decision{Halted: true, Reason: oneFailed, Rollback: []string{"c"}},
+		},
+		{
+			name:     "a silent cluster on the target already holds its slot and goes back at once",
+			gate:     func() Gate { g := gate(1, 1); g.Previous = oldV; g.Halted = true; return g }(),
+			clusters: []Cluster{silent(done("a", 0)), done("b", 1)},
+			want:     Decision{Halted: true, Reason: noneFailed, Rollback: []string{"a"}},
 		},
 		{
 			name: "rollback continues once the first cluster is back",
