@@ -18,6 +18,20 @@ App teams should not choose a cluster, region or provider. Capacity on-prem is f
 - **Traffic for the warm tier:** weighted DNS. A small fixed share always goes to the cloud copy, so that path carries real traffic every day. When on-prem nears capacity the weights shift towards the cloud and the copy scales out. Health checks remove a failed side.
 - **Cloud capacity** for the warm tier is reserved. The cost of the warm tier is shown per team.
 
+## How a placement is decided
+A small job, the placer, turns a service file into a placement. It runs on the fleet repository when a service file changes.
+
+1. **Filter.** Keep the clusters whose labels match the needs: capacity class, data location, data residency, latency.
+2. **Check room.** Drop clusters without free capacity for their share. Free capacity per capacity class comes from the central metrics ([0008](0008-fleet-visibility-operations.md)).
+3. **Choose and split.** Pick enough clusters, on at least two sites, to hold the minimum replicas, and split the replicas evenly. Each cluster's autoscaler works inside its share. For the warm tier, add one cluster in AWS with a small minimum.
+4. **Write it to Git.** The result is the service's placement file. Argo CD delivers the service to exactly those clusters. An example is in [examples/fleet-config/placements](../../examples/fleet-config/placements).
+
+- If the needs do not fit, the pull request fails and says which need is short and by how much.
+- A placement is stable. It changes when the service file changes, when a cluster is added or removed, or when an operator asks. Nothing rebalances by itself.
+- **Burst is a threshold.** A job watches on-prem use per capacity class. When it stays above a set level, the job raises the AWS share in the weighted DNS step by step, and the warm copy scales out on its own autoscaler. When use falls, it steps back. Reserved AWS capacity is the ceiling.
+
+The placer and the burst job are design only; neither is built.
+
 ## Stateful workloads
 The platform does not move data. A data-backed service picks one pattern and states where its data lives, how long it can be down and how much data it can lose.
 
