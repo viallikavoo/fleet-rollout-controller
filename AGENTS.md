@@ -11,6 +11,7 @@ This repo is built by AI agents under human design and approval.
 - One task per PR, small (aim for about 100 changed lines; never mix refactors with behaviour).
 - Do not add requirements, assumptions or design choices on your own. Put them in the PR under "Assumptions and questions" and wait.
 - Before opening a PR: run `make ci` and paste the output in the PR as evidence.
+- PR descriptions start with the human intent, say the requirement in words with a link, and link the ADR the change implements.
 - Never push to `main`, merge, resolve review threads, or change repo settings or rulesets.
 - Branch from `main` only. No stacked PRs.
 - Keep code and comments short. No polishing beyond what the task needs.
