@@ -4,7 +4,7 @@ A prototype rollout controller for a fleet of 300 Kubernetes clusters, on-prem a
 
 The design is in [docs/adr](docs/adr). This controller implements the rollout rules of [ADR 0003](docs/adr/0003-delivery-rollout-drift.md). Its scope is set in [ADR 0009](docs/adr/0009-prototype-scope.md).
 
-**Status: skeleton.** The resource kinds, logging, metrics and the workflow are in place. None of the rollout rules are implemented yet; the reconcile loop only reads a rollout and logs it.
+**Status: in progress.** The controller assigns versions inside the gate, keeps to the in-flight limit, halts on the failure budget, withdraws assignments that have not started, parks clusters it cannot reach, and runs one rollout at a time. Still to come: rollout metrics, soak, rollback and the demo.
 
 ## The two resource kinds
 ![FleetCluster and Rollout: their fields and how they work together](docs/img/resource-kinds.png)

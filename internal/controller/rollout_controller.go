@@ -44,6 +44,8 @@ const (
 	conditionComplete = "Complete"
 	// phaseUpgrading is reported by the cell once a cluster has begun its upgrade.
 	phaseUpgrading = "Upgrading"
+	// phaseFailed is reported by the cell when an upgrade it began did not finish well.
+	phaseFailed = "Failed"
 )
 
 // RolloutReconciler reconciles a Rollout object
@@ -78,7 +80,7 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	}
 	if active := oldestUnfinished(all.Items); active != ro.Name {
 		log.Info("waiting for another rollout", "rollout", ro.Name, "active", active)
-		return ctrl.Result{}, nil
+		return ctrl.Result{RequeueAfter: recheck}, nil // look again: its turn comes without an event
 	}
 
 	var list fleetv1alpha1.FleetClusterList
@@ -100,7 +102,7 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		clusters = append(clusters, rollout.Cluster{
 			Name: c.Name, Ring: c.Spec.Ring,
 			Desired: c.Spec.DesiredVersion, Observed: c.Status.ObservedVersion,
-			Started:  c.Status.Phase == phaseUpgrading,
+			Started:  c.Status.Phase == phaseUpgrading || c.Status.Phase == phaseFailed,
 			LastSeen: lastSeen, UnhealthySince: unhealthySince,
 		})
 	}
@@ -111,23 +113,7 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		StaleAfter: staleAfter, FailAfter: ro.Spec.FailAfter.Duration, Halted: ro.Status.Halted,
 	}, clusters, time.Now())
 
-	for _, name := range d.Assign {
-		c := byName[name]
-		c.Spec.DesiredVersion = ro.Spec.TargetVersion
-		if err := r.Update(ctx, c); err != nil {
-			return ctrl.Result{}, err
-		}
-		log.Info("assigned", "rollout", ro.Name, "cluster", name, "version", ro.Spec.TargetVersion)
-	}
-	for _, name := range d.Withdraw {
-		c := byName[name]
-		c.Spec.DesiredVersion = c.Status.ObservedVersion // back to what it runs
-		if err := r.Update(ctx, c); err != nil {
-			return ctrl.Result{}, err
-		}
-		log.Info("withdrawn", "rollout", ro.Name, "cluster", name)
-	}
-
+	// Save progress and any halt first, so a failed cluster write cannot lose it.
 	if d.Halted && !ro.Status.Halted {
 		log.Info("halted", "rollout", ro.Name, "reason", d.Reason)
 		ro.Status.HaltReason = d.Reason
@@ -143,6 +129,32 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	}
 	if err := r.Status().Update(ctx, &ro); err != nil {
 		return ctrl.Result{}, err
+	}
+
+	for _, name := range d.Withdraw {
+		c := byName[name]
+		c.Spec.DesiredVersion = c.Status.ObservedVersion // back to what it runs
+		if err := r.Update(ctx, c); err != nil {
+			return ctrl.Result{}, err
+		}
+		log.Info("withdrawn", "rollout", ro.Name, "cluster", name)
+	}
+	for _, name := range d.Assign {
+		// Fail closed: read the gate again before each cluster. If it changed, plan again.
+		var latest fleetv1alpha1.Rollout
+		if err := r.Get(ctx, req.NamespacedName, &latest); err != nil {
+			return ctrl.Result{}, client.IgnoreNotFound(err)
+		}
+		if latest.Generation != ro.Generation {
+			log.Info("gate changed, planning again", "rollout", ro.Name)
+			return ctrl.Result{RequeueAfter: time.Millisecond}, nil
+		}
+		c := byName[name]
+		c.Spec.DesiredVersion = ro.Spec.TargetVersion
+		if err := r.Update(ctx, c); err != nil {
+			return ctrl.Result{}, err
+		}
+		log.Info("assigned", "rollout", ro.Name, "cluster", name, "version", ro.Spec.TargetVersion)
 	}
 	return ctrl.Result{RequeueAfter: recheck}, nil
 }
