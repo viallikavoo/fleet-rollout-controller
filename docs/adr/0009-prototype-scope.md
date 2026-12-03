@@ -27,6 +27,8 @@ How it works:
 - Progress lives in `Rollout` status, so a restart loses nothing.
 - Desired and observed version are separate. Unreachable is not the same as not upgraded.
 - Setting the same desired version twice changes nothing.
+- Within a ring, clusters go in name order, so the same state always gives the same result.
+- A cluster that is still moving to any version counts toward the in-flight limit and is left alone until it finishes.
 
 ## Built and simulated
 | Part | In the prototype | In production |
