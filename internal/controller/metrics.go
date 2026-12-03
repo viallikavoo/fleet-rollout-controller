@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
 
 	fleetv1alpha1 "github.com/viallikavoo/fleet-rollout-controller/api/v1alpha1"
@@ -51,8 +52,9 @@ func recordMetrics(ro *fleetv1alpha1.Rollout, now time.Time) {
 		halted = 1
 	}
 	haltedGauge.WithLabelValues(ns, name).Set(halted)
-	if ro.Spec.Deadline == nil {
-		deadlineGauge.DeleteLabelValues(ns, name) // no deadline, no countdown
+	// No countdown without a deadline, or once the rollout is complete.
+	if ro.Spec.Deadline == nil || meta.IsStatusConditionTrue(st.Conditions, conditionComplete) {
+		deadlineGauge.DeleteLabelValues(ns, name)
 		return
 	}
 	deadlineGauge.WithLabelValues(ns, name).Set(ro.Spec.Deadline.Sub(now).Seconds())

@@ -40,7 +40,7 @@ Go is pinned to 1.26 in the Makefile, the release the scaffold and the linter su
 
 - **Logs:** JSON on stdout.
 - **Metrics:** `/metrics`, served over HTTPS with authentication, including the built-in controller metrics.
-  Per rollout (labels `namespace`, `rollout`): `fleet_rollout_clusters{phase}` (pending, upgrading, done, failed, parked), `fleet_rollout_allowed_ring`, `fleet_rollout_halted`, `fleet_rollout_failure_budget`, `fleet_rollout_seconds_to_deadline` (negative when overdue).
+  Per rollout (labels `namespace`, `rollout`): `fleet_rollout_clusters{phase}` (pending, upgrading, done, failed, parked), `fleet_rollout_allowed_ring`, `fleet_rollout_halted`, `fleet_rollout_failure_budget`, `fleet_rollout_seconds_to_deadline` (negative when overdue; gone once the rollout is complete).
 - **Health:** `/healthz` and `/readyz`.
 
 ## How this was built
