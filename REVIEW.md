@@ -18,6 +18,7 @@ Read by the reviewer agent on every PR.
 
 ## Output format
 - One finding per bullet: `[Important|Nit|Pre-existing] path:line — problem — class of bug`.
+- Write each finding in plain words: short sentences, what is wrong, why it matters, what to do. No jargon chains. At most three sentences.
 - Give a real file and line. Do not guess filenames.
 - Important = wrong behaviour, missed requirement, unsafe change. Only Important blocks.
 - Later rounds: first re-check earlier Important findings, then review the new diff. Do not repeat resolved findings.
