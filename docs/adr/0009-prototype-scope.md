@@ -2,12 +2,14 @@
 
 Status: proposed, 3 Dec 2026
 
-Implements the rollout rules of [0003](0003-delivery-rollout-drift.md). The scenario it demonstrates is described in ADR 0007 (proposed in a separate PR).
+Implements the rollout rules of [0003](0003-delivery-rollout-drift.md). The scenario it demonstrates is described in [0007](0007-scenario.md).
 
 ## Context
 The case asks for a working prototype of one part of the platform. It must log to STDOUT, expose metrics, and have a workflow to test, build and deploy (dry-run). No real infrastructure is provisioned.
 
 ## Decision
+![The prototype: records, the controller, the simulator, and one round](img/0009-prototype.png)
+
 The prototype is the **rollout controller**: a Kubernetes controller built with kubebuilder.
 
 Two resource kinds:
