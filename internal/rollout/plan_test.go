@@ -14,8 +14,9 @@ const (
 var now = time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 
 // Cluster states used in the tests. All are fresh and healthy unless named otherwise.
+// The gate fails a cluster after 10 minutes unhealthy.
 func waiting(name string, ring int32) Cluster {
-	return Cluster{Name: name, Ring: ring, Desired: oldV, Observed: oldV, Healthy: true, LastSeen: now}
+	return Cluster{Name: name, Ring: ring, Desired: oldV, Observed: oldV, LastSeen: now}
 }
 
 func assigned(name string, ring int32) Cluster { // assigned, not started
@@ -36,10 +37,13 @@ func done(name string, ring int32) Cluster {
 	return c
 }
 
-func failed(name string, ring int32) Cluster {
-	c := upgrading(name, ring)
-	c.Healthy = false
+func unhealthyFor(c Cluster, d time.Duration) Cluster {
+	c.UnhealthySince = now.Add(-d)
 	return c
+}
+
+func failed(name string, ring int32) Cluster { // started, unhealthy past the limit
+	return unhealthyFor(upgrading(name, ring), time.Hour)
 }
 
 func silent(c Cluster) Cluster { // no report for an hour
@@ -49,7 +53,7 @@ func silent(c Cluster) Cluster { // no report for an hour
 
 func gate(allowedRing, maxInFlight int32) Gate {
 	return Gate{Target: newV, AllowedRing: allowedRing, MaxInFlight: maxInFlight,
-		FailureBudget: 1, StaleAfter: 10 * time.Minute}
+		FailureBudget: 1, StaleAfter: 10 * time.Minute, FailAfter: 10 * time.Minute}
 }
 
 func TestPlan(t *testing.T) {
@@ -57,6 +61,8 @@ func TestPlan(t *testing.T) {
 	frozen.Frozen = true
 	halted := gate(1, 1)
 	halted.Halted = true
+	budget2 := gate(1, 1)
+	budget2.FailureBudget = 2
 
 	tests := []struct {
 		name     string
@@ -92,7 +98,7 @@ func TestPlan(t *testing.T) {
 			name: "a cluster still moving to another version counts toward the limit",
 			gate: gate(1, 1),
 			clusters: []Cluster{
-				{Name: "z", Ring: 3, Desired: "1.4.9", Observed: oldV, Healthy: true, LastSeen: now},
+				{Name: "z", Ring: 3, Desired: "1.4.9", Observed: oldV, LastSeen: now},
 				waiting("b", 1),
 			},
 			want: Decision{},
@@ -101,7 +107,7 @@ func TestPlan(t *testing.T) {
 			name: "a cluster moving away from the target counts toward the limit",
 			gate: gate(1, 1),
 			clusters: []Cluster{
-				{Name: "a", Ring: 0, Desired: oldV, Observed: newV, Healthy: true, LastSeen: now},
+				{Name: "a", Ring: 0, Desired: oldV, Observed: newV, LastSeen: now},
 				waiting("b", 1),
 			},
 			want: Decision{},
@@ -123,6 +129,30 @@ func TestPlan(t *testing.T) {
 			gate:     gate(1, 3),
 			clusters: []Cluster{failed("a", 0), assigned("b", 1), upgrading("c", 1), waiting("d", 1)},
 			want:     Decision{Halted: true, Reason: "1 failed, budget 1", Withdraw: []string{"b"}},
+		},
+		{
+			name:     "unhealthy for less than the limit is not a failure and keeps its slot",
+			gate:     gate(1, 1),
+			clusters: []Cluster{unhealthyFor(upgrading("a", 0), time.Minute), waiting("b", 1)},
+			want:     Decision{},
+		},
+		{
+			name:     "a failed cluster that has not finished keeps its slot",
+			gate:     budget2,
+			clusters: []Cluster{failed("a", 0), waiting("b", 1)},
+			want:     Decision{},
+		},
+		{
+			name:     "unhealthy before starting is not a failure, and a halt withdraws it",
+			gate:     gate(1, 3),
+			clusters: []Cluster{unhealthyFor(assigned("a", 0), time.Hour), failed("b", 1)},
+			want:     Decision{Halted: true, Reason: "1 failed, budget 1", Withdraw: []string{"a"}},
+		},
+		{
+			name:     "unhealthy before its turn is parked and the ring continues",
+			gate:     gate(1, 1),
+			clusters: []Cluster{unhealthyFor(waiting("a", 1), time.Hour), waiting("b", 1)},
+			want:     Decision{Parked: []string{"a"}, Assign: []string{"b"}},
 		},
 		{
 			name:     "a halted rollout stays halted even when nothing is failing now",
