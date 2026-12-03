@@ -26,7 +26,8 @@ type Gate struct {
 // Plan returns the clusters to assign the target version to next.
 //
 // Rules: a frozen gate starts nothing; only rings up to AllowedRing may go;
-// lower rings go first; never more than MaxInFlight clusters upgrade at once.
+// lower rings go first, then by name; never more than MaxInFlight clusters
+// upgrade at once, whatever version they are moving to.
 func Plan(g Gate, clusters []Cluster) []string {
 	if g.Frozen {
 		return nil
@@ -38,8 +39,8 @@ func Plan(g Gate, clusters []Cluster) []string {
 		switch {
 		case c.Observed == g.Target:
 			// done
-		case c.Desired == g.Target:
-			inFlight++
+		case c.Desired != c.Observed:
+			inFlight++ // busy with this change or an earlier one
 		case c.Ring <= g.AllowedRing:
 			waiting = append(waiting, c)
 		}

@@ -50,6 +50,12 @@ func TestPlan(t *testing.T) {
 			want:     []string{"b"},
 		},
 		{
+			name:     "a cluster busy with an earlier change counts toward the limit",
+			gate:     Gate{Target: newV, AllowedRing: 1, MaxInFlight: 1},
+			clusters: []Cluster{{Name: "z", Ring: 3, Desired: "1.4.9", Observed: oldV}, c("b", 1)},
+			want:     nil,
+		},
+		{
 			name:     "lower rings go first, then by name",
 			gate:     Gate{Target: newV, AllowedRing: 1, MaxInFlight: 2},
 			clusters: []Cluster{c("z", 1), c("b", 0), c("a", 1)},
