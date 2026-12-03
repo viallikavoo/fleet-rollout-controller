@@ -42,7 +42,7 @@ Nine cells mean nine Cluster API, nine Argo CD and nine rollout controller insta
 | Decommission a cluster | Two-step reviewed change ([0002](0002-management-plane.md)) |
 | Upgrade the management plane | Cell by cell, the same ring idea as for workloads |
 
-**The management plane has its own targets.** Examples: inventory freshness, time from merge to a cluster starting its change, how long a cell may be unable to make changes.
+**The management plane has its own targets.** Examples: freshness of cluster records, time from merge to a cluster starting its change, how long a cell may be unable to make changes.
 
 ## Where the fleet view comes from
 *Scored 1 to 5, higher is better. Total out of 25.*
