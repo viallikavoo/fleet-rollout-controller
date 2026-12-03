@@ -31,6 +31,8 @@ How it works:
 - A cluster counts as failed when it has started the upgrade and has reported unhealthy for longer than a set time (`failAfter`). A short unhealthy moment during an upgrade is not a failure.
 - A failed cluster keeps its in-flight slot until it reports the target version.
 - A cluster that is unhealthy before its turn is skipped like an unreachable one, so a cluster that was already sick cannot halt the rollout.
+- Rolling back is a change too: it keeps to the in-flight limit. Clusters still changing go back at once; finished ones follow as places free up.
+- Time in which the controller was not looking does not count toward a soak: after such a gap the soak starts again.
 - A ring where every cluster is parked never counts as soaked: no evidence, no promotion. A person decides whether to raise the gate.
 - A cluster that is still moving to any version counts toward the in-flight limit and is left alone until it finishes.
 
@@ -71,6 +73,11 @@ Each is a test and is asserted by the demo.
 The cells, Cluster API, Argo CD, the network, identity and secrets. They are designed in the other ADRs. The prototype does not talk to real clusters.
 
 Rendering a cluster file into its `FleetCluster` record is not built either: the demo creates the records itself. [examples/fleet-config](../../examples/fleet-config) shows the files.
+
+Three rollout rules from [0003](0003-delivery-rollout-drift.md) are also not built, and are the next work on the controller:
+- **Gate freshness.** The controller reads the gate from its API server before each cluster, but it does not check when the gate was last refreshed from Git. A cell cut off from Git keeps working from its last copy.
+- **Parked clusters and the queue.** A rollout is complete only when every cluster is done, so a cluster that stays parked keeps the rollout open and the next one waiting.
+- **A limit per cell.** A Rollout has one in-flight limit. The 2 per data center cell and 3 per region cell of [0007](0007-scenario.md) need a per-site value.
 
 ## Why kubebuilder
 *Scored 1 to 5, higher is better. Total out of 25.*

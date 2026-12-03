@@ -147,7 +147,7 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	}
 
 	// Save progress and any halt first, so a failed cluster write cannot lose it.
-	r.setStatus(ctx, &ro, d, len(clusters), now)
+	r.setStatus(ctx, &ro, d, len(clusters), now, staleAfter, recheck)
 	if err := r.Status().Update(ctx, &ro); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -191,7 +191,7 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 
 // setStatus copies the plan's result into the rollout's status: counts, halt,
 // soak, overdue and complete.
-func (r *RolloutReconciler) setStatus(ctx context.Context, ro *fleetv1alpha1.Rollout, d rollout.Decision, total int, now time.Time) {
+func (r *RolloutReconciler) setStatus(ctx context.Context, ro *fleetv1alpha1.Rollout, d rollout.Decision, total int, now time.Time, staleAfter, recheck time.Duration) {
 	log := logf.FromContext(ctx)
 	st := &ro.Status
 	if d.Halted && !st.Halted {
@@ -202,10 +202,17 @@ func (r *RolloutReconciler) setStatus(ctx context.Context, ro *fleetv1alpha1.Rol
 	st.Pending, st.Upgrading = d.Counts.Pending, d.Counts.Upgrading
 	st.Done, st.Failed, st.Parked = d.Counts.Done, d.Counts.Failed, d.Counts.Parked
 
+	// A long gap since the last pass (the controller was down) means health
+	// was not watched during it, so it cannot count toward the soak.
+	unwatched := st.LastPass != nil && now.Sub(st.LastPass.Time) > staleAfter
+	if st.LastPass == nil || now.Sub(st.LastPass.Time) >= recheck {
+		st.LastPass = &metav1.Time{Time: now}
+	}
+
 	// Soak: the ring at the gate counts once it has stayed done for the soak time.
 	soaked := slices.Contains(st.SoakedRings, ro.Spec.AllowedRing)
 	switch {
-	case !d.RingDone: // also takes back an earlier soak: the ring must soak again
+	case !d.RingDone || unwatched: // also takes back an earlier soak: the ring must soak again
 		st.SoakStart = nil
 		st.SoakedRings = slices.DeleteFunc(st.SoakedRings, func(r int32) bool { return r == ro.Spec.AllowedRing })
 		soaked = false

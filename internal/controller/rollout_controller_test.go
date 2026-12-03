@@ -26,6 +26,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	clocktesting "k8s.io/utils/clock/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -185,6 +186,33 @@ var _ = Describe("Rollout Controller", func() {
 		ro := run("r2")
 		Expect(ro.Status.Halted).To(BeFalse())
 		Expect(desired(b.Name)).To(Equal("1.5.1")) // the fix is assigned although r1 is still halted
+	})
+
+	It("starts the soak again after a gap in which nobody watched", func() {
+		a := cluster("a", 0)
+		newRollout("r1", 0)
+		clk := clocktesting.NewFakeClock(time.Now())
+		r := &RolloutReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), APIReader: k8sClient, Clock: clk}
+		key := types.NamespacedName{Name: "r1", Namespace: ns}
+		pass := func() fleetv1alpha1.Rollout {
+			_, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+			Expect(err).NotTo(HaveOccurred())
+			var ro fleetv1alpha1.Rollout
+			Expect(k8sClient.Get(ctx, key, &ro)).To(Succeed())
+			return ro
+		}
+		pass() // assigns a
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "a", Namespace: ns}, a)).To(Succeed())
+		a.Status.ObservedVersion = newV
+		Expect(k8sClient.Status().Update(ctx, a)).To(Succeed())
+		Expect(pass().Status.SoakStart).NotTo(BeNil()) // the soak starts
+
+		clk.Step(time.Hour) // the controller was down for an hour; the cluster reports fresh again
+		a.Status.LastSeen = &metav1.Time{Time: clk.Now()}
+		Expect(k8sClient.Status().Update(ctx, a)).To(Succeed())
+		ro := pass()
+		Expect(ro.Status.SoakedRings).To(BeEmpty()) // the unwatched hour does not count
+		Expect(ro.Status.SoakStart).To(BeNil())
 	})
 
 	// onClusterUpdate returns a reconciler whose cluster writes go through fn.

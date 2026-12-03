@@ -57,7 +57,8 @@ type Decision struct {
 //   - Failed means: started the upgrade and unhealthy for FailAfter or longer.
 //     A failed cluster keeps its slot until it reports the target version.
 //   - Failures reach the budget: halt, and withdraw what has not started.
-//     With a previous version set, clusters that started go back to it.
+//     With a previous version set, clusters that started go back to it,
+//     within the in-flight limit.
 //   - Only rings up to AllowedRing go, lower rings first.
 //   - Never more than MaxInFlight clusters upgrade at once, whatever version
 //     they are moving to. Within a ring, clusters go in name order.
@@ -121,7 +122,7 @@ func Plan(g Gate, clusters []Cluster, now time.Time) Decision {
 	d.RingDone = doneAtGate > 0 && doneInGate+d.Counts.Parked == inGate
 
 	if g.Halted || d.Counts.Failed >= g.FailureBudget {
-		return halt(d, g, notStarted, started)
+		return halt(d, g, notStarted, started, inFlight)
 	}
 	if g.Frozen {
 		return d
@@ -141,8 +142,10 @@ func Plan(g Gate, clusters []Cluster, now time.Time) Decision {
 }
 
 // halt stops the rollout: unstarted assignments are withdrawn, and with a
-// previous version set, started clusters go back to it.
-func halt(d Decision, g Gate, notStarted, started []Cluster) Decision {
+// previous version set, started clusters go back to it. Rolling back is a
+// change too, so it keeps to the in-flight limit: clusters still changing go
+// back at once (they already hold a slot); finished ones follow as slots free up.
+func halt(d Decision, g Gate, notStarted, started []Cluster, inFlight int32) Decision {
 	d.Halted = true
 	d.Reason = fmt.Sprintf("%d failed, budget %d", d.Counts.Failed, g.FailureBudget)
 	for _, c := range notStarted {
@@ -150,7 +153,13 @@ func halt(d Decision, g Gate, notStarted, started []Cluster) Decision {
 	}
 	if g.Previous != "" {
 		for _, c := range started {
-			d.Rollback = append(d.Rollback, c.Name)
+			switch {
+			case c.Observed != g.Target:
+				d.Rollback = append(d.Rollback, c.Name)
+			case inFlight < g.MaxInFlight:
+				d.Rollback = append(d.Rollback, c.Name)
+				inFlight++
+			}
 		}
 	}
 	return d
