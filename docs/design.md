@@ -16,6 +16,10 @@ A platform for 300 Kubernetes clusters: 120 on bare metal in 6 data centers, 180
 | **Connectivity and identity** ([0004](adr/0004-connectivity-identity-secrets.md)) | Two Direct Connect links per data center into a Transit Gateway, one IP plan, gateways between clusters, no fleet-wide mesh. Workloads get AWS access by token federation on-prem and Pod Identity on EKS; teams only see a service account. Secrets come from AWS Secrets Manager through External Secrets. | No stored keys. A mesh across 300 clusters is one shared failure domain. |
 | **Capacity and placement** ([0005](adr/0005-placement-burst-failover.md), [0006](adr/0006-team-interface.md)) | One file per service states needs: capacity class, latency, data location, failover tier. The platform matches needs to cluster labels. Tiers: *warm* (a small live copy in AWS that takes real traffic, weighted DNS shifts load), *ready* (deployed, scaled to zero), *on-prem only* (default). | Teams never name a cluster, so workloads can move. The failover path carries traffic every day. The platform does not move data: stateful services pick one of four stated patterns. |
 
+**The network between the two sides.** Each data center has two Direct Connect links into one Transit Gateway that every region's VPCs attach to. Routes are exchanged with BGP over one non-overlapping IP plan, pod ranges included. Traffic between clusters goes through gateways; there is no mesh across the fleet. The links are encrypted on top, because Direct Connect is not encrypted by default.
+
+<p align="center"><img src="adr/img/0004-network.png" alt="Network between on-prem and AWS" width="620"></p>
+
 **Create and decommission.** A cluster is created by a pull request that adds its definition and labels. The cell's Cluster API builds it, Argo CD registers it, and its profiles deliver the baseline. Decommission is two reviewed changes: first take it out of placement and mark it for deletion, then remove the definition. An admission policy rejects any other delete.
 
 ## The scenario
