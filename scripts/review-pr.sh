@@ -7,6 +7,7 @@
 # Kept simple on purpose. Limits (see CONTRIBUTING.md):
 #   - every run is one review round, even for a commit reviewed before
 #   - a push that arrives while a review runs is not picked up; run it again
+#   - a branch update that only brings in the base branch keeps the last verdict
 #
 # Usage: scripts/review-pr.sh <pr-number>
 #        MAX_ROUNDS=4 scripts/review-pr.sh <pr-number>   # the human allows one more round
@@ -75,6 +76,26 @@ fi
 # Earlier rounds: only reviews posted by the repo owner's account count.
 earlier=$(gh api "repos/$repo/pulls/$pr/reviews" --paginate \
   --jq ".[] | select(.user.login == \"$owner\") | .body")
+# If only the base branch moved and this PR's own change is the same as at the
+# last review, carry that verdict over: no new review, no round used.
+last_body=$(gh api "repos/$repo/pulls/$pr/reviews?per_page=100" \
+  --jq "[.[] | select(.user.login == \"$owner\") | select(.body | test(\"<!-- agent-review round=\"))] | last | .body // \"\"")
+last_sha=$(grep -o '^<!-- agent-review round=[0-9]* sha=[0-9a-f]*' <<<"$last_body" | sed 's/.*sha=//' || true)
+if [ -n "$last_sha" ] && [ "$last_sha" != "$head" ]; then
+  git fetch -q origin "$base" "pull/$pr/head"
+  own_change() { git diff "$(git merge-base "origin/$base" "$1")" "$1" | git patch-id --stable | cut -d' ' -f1; }
+  if [ "$(own_change "$last_sha")" = "$(own_change "$head")" ]; then
+    if grep -q '^## 🟢 PASS' <<<"$last_body"; then
+      status success "carried over: only the base branch changed"
+      label ready-for-human-review
+    else
+      status failure "carried over: findings still open"
+    fi
+    echo "PR #$pr: own change unchanged since ${last_sha:0:7}; verdict carried over"
+    exit 0
+  fi
+fi
+
 # Count only real marker lines, not findings that quote the marker text.
 rounds=$(grep -c '^<!-- agent-review round=' <<<"$earlier" || true)
 round=$((rounds + 1))
