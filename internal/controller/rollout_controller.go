@@ -125,7 +125,11 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	if waiting {
 		ro.Status.Pending, ro.Status.Upgrading = d.Counts.Pending, d.Counts.Upgrading
 		ro.Status.Done, ro.Status.Failed, ro.Status.Parked = d.Counts.Done, d.Counts.Failed, d.Counts.Parked
-		return ctrl.Result{RequeueAfter: recheck}, r.Status().Update(ctx, &ro)
+		if err := r.Status().Update(ctx, &ro); err != nil {
+			return ctrl.Result{}, err
+		}
+		recordMetrics(&ro, now)
+		return ctrl.Result{RequeueAfter: recheck}, nil
 	}
 
 	// Save progress and any halt first, so a failed cluster write cannot lose it.
