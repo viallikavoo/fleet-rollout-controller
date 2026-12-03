@@ -83,9 +83,6 @@ spec:
           status:
             description: status defines the observed state of FleetCluster
             properties:
-              healthy:
-                description: healthy is the cluster's own health report.
-                type: boolean
               lastSeen:
                 description: lastSeen is when the cluster last reported. Old means
                   unreachable.
@@ -102,6 +99,11 @@ spec:
                 - Done
                 - Failed
                 - Parked
+                type: string
+              unhealthySince:
+                description: unhealthySince is when the cluster began reporting unhealthy.
+                  Empty while healthy.
+                format: date-time
                 type: string
             type: object
         required:

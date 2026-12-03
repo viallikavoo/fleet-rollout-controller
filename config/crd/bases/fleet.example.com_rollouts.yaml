@@ -71,6 +71,12 @@ spec:
                 description: deadline is when every cluster should be done.
                 format: date-time
                 type: string
+              failAfter:
+                default: 10m
+                description: |-
+                  failAfter is how long a cluster may stay unhealthy after it starts
+                  upgrading before it counts as failed.
+                type: string
               failureBudget:
                 default: 1
                 description: failureBudget halts the rollout when this many clusters

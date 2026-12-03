@@ -16,7 +16,7 @@ Two resource kinds:
 
 | Kind | Holds |
 |---|---|
-| `FleetCluster` | One record per cluster. Spec: site, provider, ring, desired version. Status: observed version, healthy, last seen, phase. |
+| `FleetCluster` | One record per cluster. Spec: site, provider, ring, desired version. Status: observed version, unhealthy since, last seen, phase. |
 | `Rollout` | Spec: target version, whether the change can be rolled back, the highest ring that may go (the gate), a freeze flag, soak time, failure budget, in-flight limit, deadline. Status: counts per phase, which rings have soaked, halted and why. |
 
 In production one copy runs in each cell and sees only that cell's clusters (ADR 0003, as revised in PR #17). The prototype runs one copy over all 300 records, as if the fleet were one cell. The rules are the same.
@@ -57,6 +57,7 @@ Each is a test and is asserted by the demo.
 8. For add-ons, policies and apps, rollback assigns the previous version to the clusters that got the new one. A Kubernetes version rollout has no rollback: it halts and waits for a fixed version (ADR 0003).
 9. A passed deadline shows in status and metrics.
 10. Fail closed: with the freeze flag set, nothing new starts.
+11. One rollout at a time: only the oldest unfinished rollout acts; later ones wait. Kubernetes upgrades and add-on changes never run in parallel.
 
 ## Operations and signals
 - **Logs:** structured JSON on STDOUT, with rollout, ring and cluster on every line.

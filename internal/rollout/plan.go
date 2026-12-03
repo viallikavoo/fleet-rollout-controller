@@ -69,13 +69,14 @@ func Plan(g Gate, clusters []Cluster, now time.Time) Decision {
 		unhealthy := !c.UnhealthySince.IsZero()
 		assigned := c.Desired == g.Target
 		finished := c.Observed == g.Target
+		begun := c.Started || (assigned && finished) // a cluster on the target has started
 
-		if assigned && !c.Started && !finished {
+		if assigned && !begun {
 			notStarted = append(notStarted, c)
 		}
 
 		switch {
-		case assigned && c.Started && reachable && unhealthy && now.Sub(c.UnhealthySince) >= g.FailAfter:
+		case assigned && begun && reachable && unhealthy && now.Sub(c.UnhealthySince) >= g.FailAfter:
 			d.Counts.Failed++
 			if !finished {
 				inFlight++
