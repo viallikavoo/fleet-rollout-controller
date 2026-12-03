@@ -36,6 +36,7 @@ Run the review by hand if the hook did not fire: `make review PR=<number>`.
 ## Limits of the review script
 Kept simple on purpose, for a single maintainer.
 - Every run is one round, even for a commit that was already reviewed.
+- Updating a branch with `main` does not need a new review. If the PR's diff is exactly the same as at the last review, the script carries that verdict over to the new commit. If `main` changed a file the PR also changes, a normal review runs.
 - A push that arrives while a review is running is not picked up. Run `make review` again.
 - Only reviews posted by the repo owner's account count as rounds.
 
