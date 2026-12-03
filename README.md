@@ -4,7 +4,7 @@ A prototype rollout controller for a fleet of 300 Kubernetes clusters, on-prem a
 
 The design is in [docs/adr](docs/adr). This controller implements the rollout rules of [ADR 0003](docs/adr/0003-delivery-rollout-drift.md). Its scope is set in [ADR 0009](docs/adr/0009-prototype-scope.md).
 
-**Status: in progress.** The controller assigns versions inside the gate, keeps to the in-flight limit, halts on the failure budget, withdraws assignments that have not started, parks clusters it cannot reach, and runs one rollout at a time. It records when a ring has soaked, rolls a halted change back to the previous version when there is one, flags an overdue rollout, and exports rollout metrics. Still to come: the demo.
+**Status: in progress.** The controller assigns versions inside the gate, keeps to the in-flight limit, halts on the failure budget, withdraws assignments that have not started, parks clusters it cannot reach, and runs one rollout at a time. It records when a ring has soaked, rolls a halted change back to the previous version when there is one, flags an overdue rollout, and exports rollout metrics.
 
 ## The two resource kinds
 ![FleetCluster and Rollout: their fields and how they work together](docs/img/resource-kinds.png)
@@ -33,6 +33,20 @@ make ci               # lint, unit and API tests, shell lint
 make deploy-dry-run   # server-side dry-run of the install against your current cluster
 make test-e2e         # needs Docker and kind: builds the image and runs it in a throwaway cluster
 ```
+
+## Run the demo
+
+```sh
+make demo             # under two minutes; needs no cluster and no Docker
+```
+
+It runs the real controller against a local API server. A simulator plays the cells: it "upgrades" a cluster six simulated hours after the controller assigns it a version. Time is a clock the demo moves forward, so the 14 days pass in seconds and each line shows the day. The fleet is full size: 300 clusters in rings of 3, 12, 75 and 210. Three scenes, each checked:
+
+1. **Critical upgrade:** ring by ring, 21 at a time, each ring soaks before the gate is raised, until all 300 are done, on day 9 of 14.
+2. **Bad add-on:** the first cluster turns unhealthy, the rollout halts and puts it back on the previous version. Exposure: 1 of 300.
+3. **Twelve clusters unreachable:** they are parked, not failed; the other 288 finish; the twelve catch up when they return.
+
+The demo raises the gate itself once a ring has soaked. In the design that step is a reviewed change in Git.
 
 Go is pinned to 1.26 in the Makefile, the release the scaffold and the linter support.
 
