@@ -1,0 +1,15 @@
+# Every cluster gets this profile. Other profiles add to it by label:
+# provider-onprem, provider-aws, site-<name>, ring-<n>, environment-<name>.
+name: baseline
+match: {}          # all clusters
+addons:
+  - name: ingress-gateway
+    version: 2.8.0
+  - name: external-secrets
+    version: 0.19.2
+  - name: metrics-agent
+    version: 3.4.1
+policies:
+  - restricted-pod-security
+  - disruption-budget-allows-one
+  - signed-images-only

@@ -1,0 +1,15 @@
+# An add-on change at the default pace: one cluster at a time.
+apiVersion: fleet.example.com/v1alpha1
+kind: Rollout
+metadata:
+  name: ingress-gateway-2.8.1
+  namespace: fleet
+spec:
+  targetVersion: "2.8.1"
+  previousVersion: "2.8.0"   # a halt puts this back on clusters that got 2.8.1
+  allowedRing: 0
+  frozen: false
+  maxInFlight: 1
+  failureBudget: 1
+  failAfter: 10m
+  soak: 2h

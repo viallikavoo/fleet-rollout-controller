@@ -29,6 +29,20 @@ Operating model: changes go through Git. One fleet dashboard is built from all n
 
 Patterns: new clusters are registered in Argo CD automatically with their labels; ApplicationSets select clusters by label.
 
+## Where the desired state lives
+One Git repository for the fleet, separate from any controller's code. It holds platform state only; application teams keep their service files ([0006](0006-team-interface.md)) in their own repositories. A worked example is in [examples/fleet-config](../../examples/fleet-config).
+
+```
+clusters/<site>/<cluster>.yaml   one short file per cluster: name, ring, environment, size
+profiles/                        what a cluster gets for the labels it has
+rollouts/                        one Rollout per change: the gate for the fleet
+```
+
+- A person adds or changes a cluster file in a pull request. The site comes from the folder; the ring is a line in the file.
+- The platform renders each cluster file into the Cluster API objects that build the cluster and into the cluster's record (`FleetCluster`) for the rollout controller. CI shows the rendered result in the pull request.
+- Each cell's Argo CD pulls its own `clusters/<site>/` folder, plus `profiles/` and `rollouts/`.
+- A person writes the Rollout file. The rollout controller writes only the desired version on cluster records.
+
 ## Rollout, halt, rollback
 Three pieces:
 

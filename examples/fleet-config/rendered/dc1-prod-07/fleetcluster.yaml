@@ -1,0 +1,16 @@
+# Generated from clusters/dc1/dc1-prod-07.yaml. The record the rollout
+# controller works on. The controller sets desiredVersion; the cell reports status.
+apiVersion: fleet.example.com/v1alpha1
+kind: FleetCluster
+metadata:
+  name: dc1-prod-07
+  namespace: fleet
+spec:
+  site: dc1
+  provider: onprem
+  ring: 2
+  desiredVersion: "1.37.1"
+status:
+  observedVersion: "1.37.1"
+  lastSeen: "2026-12-03T17:42:10Z"
+  phase: Done

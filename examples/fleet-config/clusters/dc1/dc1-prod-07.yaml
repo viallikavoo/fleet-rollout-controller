@@ -1,0 +1,12 @@
+# One cluster. Adding this file in a pull request creates the cluster.
+# The site comes from the folder. Everything else follows from the labels.
+name: dc1-prod-07
+environment: prod
+ring: 2
+capacityClass: cpu-fast
+kubernetesVersion: 1.37.1   # moved only by the rollout controller
+controlPlane:
+  replicas: 3
+workers:
+  replicas: 24
+  hardwareClass: r760-nvme   # Metal3 picks free servers of this class

@@ -1,0 +1,17 @@
+# The critical CVE upgrade. Merging this file starts the rollout in every cell.
+# Promotion is a pull request that raises allowedRing.
+apiVersion: fleet.example.com/v1alpha1
+kind: Rollout
+metadata:
+  name: kubernetes-1.37.2
+  namespace: fleet
+spec:
+  targetVersion: "1.37.2"
+  # no previousVersion: a Kubernetes version is fixed forward, not rolled back
+  allowedRing: 0          # the gate: ring 0 (3 canaries) may go
+  frozen: false           # set to true by a person or by the fleet freeze job
+  maxInFlight: 2          # clusters upgrading at once, in each cell
+  failureBudget: 1
+  failAfter: 30m
+  soak: 24h
+  deadline: "2026-12-17T00:00:00Z"

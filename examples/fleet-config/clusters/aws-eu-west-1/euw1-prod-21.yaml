@@ -1,0 +1,9 @@
+# The same file for a cluster on EKS. Only the worker section differs.
+name: euw1-prod-21
+environment: prod
+ring: 3
+capacityClass: general
+kubernetesVersion: 1.37.1
+workers:
+  replicas: 18
+  instanceType: m7i.4xlarge
