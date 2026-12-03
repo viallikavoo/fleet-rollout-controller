@@ -37,10 +37,10 @@ func Plan(g Gate, clusters []Cluster) []string {
 	var waiting []Cluster
 	for _, c := range clusters {
 		switch {
+		case c.Desired != c.Observed:
+			inFlight++ // still moving, to this version or another
 		case c.Observed == g.Target:
 			// done
-		case c.Desired != c.Observed:
-			inFlight++ // busy with this change or an earlier one
 		case c.Ring <= g.AllowedRing:
 			waiting = append(waiting, c)
 		}
