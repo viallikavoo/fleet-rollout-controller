@@ -6,6 +6,9 @@ The design is in [docs/adr](docs/adr). This controller implements the rollout ru
 
 **Status: skeleton.** The resource kinds, logging, metrics and the workflow are in place. None of the rollout rules are implemented yet; the reconcile loop only reads a rollout and logs it.
 
+## The two resource kinds
+![FleetCluster and Rollout: their fields and how they work together](docs/img/resource-kinds.png)
+
 ## What is here
 
 | Path | What it is |
