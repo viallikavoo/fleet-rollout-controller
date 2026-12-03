@@ -37,12 +37,12 @@ make test-e2e         # needs Docker and kind: builds the image and runs it in a
 ## Run the demo
 
 ```sh
-make demo             # about a minute; needs no cluster and no Docker
+make demo             # under two minutes; needs no cluster and no Docker
 ```
 
-It runs the real controller against a local API server. A simulator plays the cells: it "upgrades" a cluster a moment after the controller assigns it a version. The fleet is full size: 300 clusters in rings of 3, 12, 75 and 210. Three scenes, each checked:
+It runs the real controller against a local API server. A simulator plays the cells: it "upgrades" a cluster six simulated hours after the controller assigns it a version. Time is a clock the demo moves forward, so the 14 days pass in seconds and each line shows the day. The fleet is full size: 300 clusters in rings of 3, 12, 75 and 210. Three scenes, each checked:
 
-1. **Critical upgrade:** ring by ring, 21 at a time, each ring soaks before the gate is raised, until all 300 are done.
+1. **Critical upgrade:** ring by ring, 21 at a time, each ring soaks before the gate is raised, until all 300 are done, on day 9 of 14.
 2. **Bad add-on:** the first cluster turns unhealthy, the rollout halts and puts it back on the previous version. Exposure: 1 of 300.
 3. **Twelve clusters unreachable:** they are parked, not failed; the other 288 finish; the twelve catch up when they return.
 

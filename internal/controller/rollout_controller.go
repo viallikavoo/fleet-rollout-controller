@@ -25,6 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/utils/clock"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
@@ -57,8 +58,11 @@ type RolloutReconciler struct {
 	// Used for the gate check before each assignment.
 	APIReader client.Reader
 
-	// StaleAfter and Recheck are shortened by the demo. Zero means the default.
+	// StaleAfter and Recheck are changed by the demo. Zero means the default.
 	StaleAfter, Recheck time.Duration
+
+	// Clock tells the time. Nil means the real clock; the demo passes one it can move forward.
+	Clock clock.PassiveClock
 }
 
 // +kubebuilder:rbac:groups=fleet.example.com,resources=rollouts,verbs=get;list;watch;create;update;patch;delete
@@ -72,6 +76,10 @@ type RolloutReconciler struct {
 func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	log := logf.FromContext(ctx)
 	staleAfter, recheck := cmp.Or(r.StaleAfter, defaultStaleAfter), cmp.Or(r.Recheck, defaultRecheck)
+	var clk clock.PassiveClock = clock.RealClock{}
+	if r.Clock != nil {
+		clk = r.Clock
+	}
 
 	var ro fleetv1alpha1.Rollout
 	if err := r.Get(ctx, req.NamespacedName, &ro); err != nil {
@@ -118,7 +126,7 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		})
 	}
 
-	now := time.Now()
+	now := clk.Now()
 	d := rollout.Plan(rollout.Gate{
 		Target: ro.Spec.TargetVersion, Previous: ro.Spec.PreviousVersion,
 		AllowedRing: ro.Spec.AllowedRing, Frozen: ro.Spec.Frozen || waiting,

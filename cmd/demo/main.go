@@ -15,8 +15,9 @@ limitations under the License.
 */
 
 // Demo runs the real controller against a local API server and plays three
-// scenes. A simulator stands in for the cells: it "upgrades" a cluster a
-// moment after the controller assigns it a version. Each scene checks its
+// scenes. A simulator stands in for the cells: it "upgrades" a cluster six
+// simulated hours after the controller assigns it a version. Time is a clock
+// the demo moves forward, so days pass in seconds. Each scene checks its
 // outcome; the program exits non-zero if a check fails.
 package main
 
@@ -34,6 +35,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	clocktesting "k8s.io/utils/clock/testing"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
@@ -48,16 +50,24 @@ const (
 	oldV, newV = "1.4.2", "1.5.0"
 	rollout    = "change"
 
-	upgradeTime = 300 * time.Millisecond // one simulated cluster upgrade
-	tick        = 100 * time.Millisecond
-	staleAfter  = 4 * time.Second
-	short       = time.Second // soak and failAfter in the demo
+	tick = 100 * time.Millisecond // real time between simulator steps
+	step = time.Hour              // simulated time added per step
+
+	// Simulated durations.
+	upgradeTime = 6 * time.Hour  // one cluster upgrade (assumption A4)
+	soak        = 24 * time.Hour // a ring stays healthy this long before the gate rises
+	failAfter   = time.Hour      // unhealthy this long after starting means failed
+	staleAfter  = 12 * time.Hour // no report this long means unreachable
+	deadline    = 14 * 24 * time.Hour
 )
 
 // ringSizes is the whole fleet: 300 clusters in rings of 3, 12, 75 and 210.
 var ringSizes = []int{3, 12, 75, 210}
 
 const fleet = 300
+
+// clk is the one clock shared by the controller and the simulator.
+var clk = clocktesting.NewFakeClock(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
 
 // scene is one story: its rollout, and which clusters misbehave.
 type scene struct {
@@ -67,6 +77,7 @@ type scene struct {
 	bad         map[string]bool // unhealthy once they run the new version
 	down        map[string]bool // unreachable: they report nothing
 	sawNew      map[string]bool // every cluster that ever ran the new version
+	began       time.Time       // simulated start, for the day count
 	mu          sync.Mutex      // guards down and sawNew; the simulator runs beside the scene
 }
 
@@ -119,7 +130,7 @@ func run() error {
 		return err
 	}
 	r := &controller.RolloutReconciler{Client: mgr.GetClient(), Scheme: scheme, APIReader: mgr.GetAPIReader(),
-		StaleAfter: staleAfter, Recheck: tick}
+		StaleAfter: staleAfter, Recheck: tick, Clock: clk}
 	if err := r.SetupWithManager(mgr); err != nil {
 		return err
 	}
@@ -146,8 +157,15 @@ func sceneUpgrade(ctx context.Context, c client.Client) error {
 		return err
 	}
 	defer stop()
-	return s.until(ctx, c, "every cluster is on the new version and the rollout is complete",
-		func(ro *fleetv1alpha1.Rollout) bool { return complete(ro) && s.ranNew() == fleet })
+	if err := s.until(ctx, c, "every cluster is on the new version and the rollout is complete",
+		func(ro *fleetv1alpha1.Rollout) bool { return complete(ro) && s.ranNew() == fleet }); err != nil {
+		return err
+	}
+	if day := s.day(); day > 14 {
+		return fmt.Errorf("finished on day %d, after the 14-day deadline", day)
+	}
+	fmt.Printf("   finished on day %d of 14\n", s.day())
+	return nil
 }
 
 // Scene 2: an add-on breaks the first cluster. The rollout halts and goes back.
@@ -200,6 +218,9 @@ func sceneUnreachable(ctx context.Context, c client.Client) error {
 	return s.until(ctx, c, "they catch up and the rollout is complete", complete)
 }
 
+// day is the simulated day of the scene, starting at 1.
+func (s *scene) day() int { return int(clk.Since(s.began)/(24*time.Hour)) + 1 }
+
 func complete(ro *fleetv1alpha1.Rollout) bool {
 	return meta.IsStatusConditionTrue(ro.Status.Conditions, "Complete")
 }
@@ -207,7 +228,7 @@ func complete(ro *fleetv1alpha1.Rollout) bool {
 // start creates the scene's clusters and rollout and runs the simulator.
 func (s *scene) start(ctx context.Context, c client.Client) (stop func(), err error) {
 	fmt.Printf("\n== %s\n", s.name)
-	s.sawNew = map[string]bool{}
+	s.sawNew, s.began = map[string]bool{}, clk.Now()
 	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "demo-"}}
 	if err := c.Create(ctx, ns); err != nil {
 		return nil, err
@@ -228,7 +249,7 @@ func (s *scene) start(ctx context.Context, c client.Client) (stop func(), err er
 			}
 			fc.Status.ObservedVersion = oldV
 			if !s.down[fc.Name] {
-				fc.Status.LastSeen = &metav1.Time{Time: time.Now()}
+				fc.Status.LastSeen = &metav1.Time{Time: clk.Now()}
 			}
 			if err := c.Status().Update(ctx, fc); err != nil {
 				return nil, err
@@ -239,7 +260,8 @@ func (s *scene) start(ctx context.Context, c client.Client) (stop func(), err er
 	ro := &fleetv1alpha1.Rollout{
 		ObjectMeta: metav1.ObjectMeta{Name: rollout, Namespace: s.ns},
 		Spec: fleetv1alpha1.RolloutSpec{TargetVersion: newV, PreviousVersion: s.previous, MaxInFlight: s.maxInFlight,
-			Soak: metav1.Duration{Duration: short}, FailAfter: metav1.Duration{Duration: short}},
+			Soak: metav1.Duration{Duration: soak}, FailAfter: metav1.Duration{Duration: failAfter},
+			Deadline: &metav1.Time{Time: clk.Now().Add(deadline)}},
 	}
 	if err := c.Create(ctx, ro); err != nil {
 		return nil, err
@@ -263,6 +285,8 @@ func (s *scene) simulate(ctx context.Context, c client.Client) {
 			return
 		case <-time.After(tick):
 		}
+		clk.Step(step)
+		now := clk.Now()
 		var list fleetv1alpha1.FleetClusterList
 		if c.List(ctx, &list, client.InNamespace(s.ns)) != nil {
 			continue
@@ -278,9 +302,9 @@ func (s *scene) simulate(ctx context.Context, c client.Client) {
 			case fc.Spec.DesiredVersion == st.ObservedVersion:
 				delete(started, fc.Name)
 			case !ok:
-				started[fc.Name] = time.Now()
+				started[fc.Name] = now
 				st.Phase = "Upgrading"
-			case time.Since(begun) >= upgradeTime:
+			case now.Sub(begun) >= upgradeTime:
 				st.ObservedVersion, st.Phase = fc.Spec.DesiredVersion, "Done"
 				delete(started, fc.Name)
 			}
@@ -291,14 +315,14 @@ func (s *scene) simulate(ctx context.Context, c client.Client) {
 			}
 			switch sick := s.bad[fc.Name] && st.ObservedVersion == newV; {
 			case sick && st.UnhealthySince == nil:
-				st.UnhealthySince = &metav1.Time{Time: time.Now()}
+				st.UnhealthySince = &metav1.Time{Time: now}
 				fmt.Printf("   %s reports unhealthy on %s\n", fc.Name, newV)
 			case !sick:
 				st.UnhealthySince = nil
 			}
 			// Report on a change, and otherwise often enough to stay reachable.
-			if *st != before || before.LastSeen == nil || time.Since(before.LastSeen.Time) > staleAfter/2 {
-				st.LastSeen = &metav1.Time{Time: time.Now()}
+			if *st != before || before.LastSeen == nil || now.Sub(before.LastSeen.Time) > staleAfter/2 {
+				st.LastSeen = &metav1.Time{Time: now}
 				_ = c.Status().Update(ctx, fc) // a conflict is retried on the next tick
 			}
 		}
@@ -321,17 +345,17 @@ func (s *scene) simulate(ctx context.Context, c client.Client) {
 // until waits for the rollout to reach a state, printing progress as it changes.
 func (s *scene) until(ctx context.Context, c client.Client, what string, ok func(*fleetv1alpha1.Rollout) bool) error {
 	last := ""
-	deadline := time.Now().Add(3 * time.Minute)
-	for time.Now().Before(deadline) {
+	giveUp := time.Now().Add(3 * time.Minute) // real time
+	for time.Now().Before(giveUp) {
 		var ro fleetv1alpha1.Rollout
 		if err := c.Get(ctx, client.ObjectKey{Namespace: s.ns, Name: rollout}, &ro); err != nil {
 			return err
 		}
 		st := ro.Status
-		line := fmt.Sprintf("   gate=ring %d  done=%d upgrading=%d pending=%d parked=%d failed=%d halted=%t",
+		line := fmt.Sprintf("gate=ring %d  done=%d upgrading=%d pending=%d parked=%d failed=%d halted=%t",
 			ro.Spec.AllowedRing, st.Done, st.Upgrading, st.Pending, st.Parked, st.Failed, st.Halted)
 		if line != last {
-			fmt.Println(line)
+			fmt.Printf("   day %2d  %s\n", s.day(), line)
 			last = line
 		}
 		if st.Upgrading > s.maxInFlight {
