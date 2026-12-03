@@ -264,7 +264,11 @@ $(shell go list -m -f '{{if .Replace}}{{.Replace.Version}}{{else}}{{.Version}}{{
 endef
 
 # --- repo targets ---
-.PHONY: ci review deploy-dry-run
+.PHONY: ci review deploy-dry-run demo
+
+# Play the three scenes against a local API server, with a simulated fleet.
+demo: manifests setup-envtest
+	KUBEBUILDER_ASSETS="$(shell "$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" go run ./cmd/demo
 
 # Server-side dry-run of the full install against the current cluster.
 # The namespace is created for real first: a dry-run namespace does not exist for the objects in it.
