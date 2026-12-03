@@ -162,6 +162,31 @@ var _ = Describe("Rollout Controller", func() {
 		Expect(ro.Status.Overdue).To(BeTrue()) // a waiting rollout still shows a missed deadline
 	})
 
+	It("lets the next rollout go after a halt, so a fix can ship", func() {
+		a := cluster("a", 0)
+		b := cluster("b", 0)
+		Expect(k8sClient.Create(ctx, &fleetv1alpha1.Rollout{ // an add-on change that can be rolled back
+			ObjectMeta: metav1.ObjectMeta{Name: "r1", Namespace: ns},
+			Spec:       fleetv1alpha1.RolloutSpec{TargetVersion: newV, PreviousVersion: oldV},
+		})).To(Succeed())
+		a.Spec.DesiredVersion = newV
+		Expect(k8sClient.Update(ctx, a)).To(Succeed())
+		a.Status.Phase = phaseFailed // the bad version broke a
+		a.Status.UnhealthySince = &metav1.Time{Time: time.Now().Add(-time.Hour)}
+		Expect(k8sClient.Status().Update(ctx, a)).To(Succeed())
+		Expect(run("r1").Status.Halted).To(BeTrue())
+		Expect(desired("a")).To(Equal(oldV)) // rolled back
+
+		time.Sleep(1100 * time.Millisecond) // creation time has one-second precision
+		Expect(k8sClient.Create(ctx, &fleetv1alpha1.Rollout{
+			ObjectMeta: metav1.ObjectMeta{Name: "r2", Namespace: ns},
+			Spec:       fleetv1alpha1.RolloutSpec{TargetVersion: "1.5.1"},
+		})).To(Succeed())
+		ro := run("r2")
+		Expect(ro.Status.Halted).To(BeFalse())
+		Expect(desired(b.Name)).To(Equal("1.5.1")) // the fix is assigned although r1 is still halted
+	})
+
 	// onClusterUpdate returns a reconciler whose cluster writes go through fn.
 	onClusterUpdate := func(fn func(write func() error) error) *RolloutReconciler {
 		ww, err := client.NewWithWatch(cfg, client.Options{Scheme: k8sClient.Scheme()})
