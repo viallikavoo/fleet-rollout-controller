@@ -61,7 +61,7 @@ Each is a test and is asserted by the demo.
 
 ## Operations and signals
 - **Logs:** structured JSON on STDOUT, with rollout, ring and cluster on every line.
-- **Metrics:** `/metrics` with the framework's built-in controller metrics and: clusters per phase, current ring, halted, failures against budget, parked clusters, seconds to deadline.
+- **Metrics:** `/metrics` with the framework's built-in controller metrics and: clusters per phase, current ring, halted, failures against budget, parked clusters, the deadline as a timestamp (time left is computed when read, so it is never stale).
 - **Health:** `/healthz` and `/readyz`.
 - **Workflow:** lint, unit and API tests, image build, manifests validated, server-side dry-run deploy to a throwaway cluster, and a smoke test that the image starts and serves metrics.
 - **Demo:** `make demo` plays the three scenes: the CVE rollout, the bad add-on halted at the first canary, twelve unreachable clusters parked and caught up.

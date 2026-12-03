@@ -30,6 +30,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
+
 	fleetv1alpha1 "github.com/viallikavoo/fleet-rollout-controller/api/v1alpha1"
 )
 
@@ -87,6 +89,7 @@ var _ = Describe("Rollout Controller", func() {
 		Expect(desired("b")).To(Equal(oldV)) // one at a time
 		Expect(desired("c")).To(Equal(oldV)) // outside the gate
 		Expect(ro.Status.Pending).To(Equal(int32(3)))
+		Expect(testutil.ToFloat64(clustersGauge.WithLabelValues(ns, "r1", "pending"))).To(Equal(3.0))
 	})
 
 	It("halts on a failure and withdraws what has not started", func() {
@@ -103,6 +106,7 @@ var _ = Describe("Rollout Controller", func() {
 
 		ro := run("r1")
 		Expect(ro.Status.Halted).To(BeTrue())
+		Expect(testutil.ToFloat64(haltedGauge.WithLabelValues(ns, "r1"))).To(Equal(1.0))
 		Expect(ro.Status.HaltReason).To(Equal("1 failed, budget 1"))
 		Expect(desired("b")).To(Equal(oldV))
 	})
@@ -120,6 +124,7 @@ var _ = Describe("Rollout Controller", func() {
 		var r2 fleetv1alpha1.Rollout
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "r2", Namespace: ns}, &r2)).To(Succeed())
 		Expect(r2.Status.Pending).To(Equal(int32(1))) // a waiting rollout still shows its counts
+		Expect(testutil.ToFloat64(clustersGauge.WithLabelValues(ns, "r2", "pending"))).To(Equal(1.0))
 		Expect(desired("a")).To(Equal(oldV))
 		run("r1")
 		Expect(desired("a")).To(Equal(newV))

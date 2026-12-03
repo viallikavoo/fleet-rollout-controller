@@ -74,6 +74,7 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	if meta.IsStatusConditionTrue(ro.Status.Conditions, conditionComplete) {
+		recordMetrics(&ro) // from saved status, so it is there after a restart
 		return ctrl.Result{}, nil
 	}
 
@@ -113,17 +114,22 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		})
 	}
 
+	now := time.Now()
 	d := rollout.Plan(rollout.Gate{
 		Target: ro.Spec.TargetVersion, AllowedRing: ro.Spec.AllowedRing, Frozen: ro.Spec.Frozen || waiting,
 		MaxInFlight: ro.Spec.MaxInFlight, FailureBudget: ro.Spec.FailureBudget,
 		StaleAfter: staleAfter, FailAfter: ro.Spec.FailAfter.Duration, Halted: ro.Status.Halted,
-	}, clusters, time.Now())
+	}, clusters, now)
 
 	// A waiting rollout only shows its counts: it halts nothing and writes to no cluster.
 	if waiting {
 		ro.Status.Pending, ro.Status.Upgrading = d.Counts.Pending, d.Counts.Upgrading
 		ro.Status.Done, ro.Status.Failed, ro.Status.Parked = d.Counts.Done, d.Counts.Failed, d.Counts.Parked
-		return ctrl.Result{RequeueAfter: recheck}, r.Status().Update(ctx, &ro)
+		if err := r.Status().Update(ctx, &ro); err != nil {
+			return ctrl.Result{}, err
+		}
+		recordMetrics(&ro)
+		return ctrl.Result{RequeueAfter: recheck}, nil
 	}
 
 	// Save progress and any halt first, so a failed cluster write cannot lose it.
@@ -143,6 +149,7 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	if err := r.Status().Update(ctx, &ro); err != nil {
 		return ctrl.Result{}, err
 	}
+	recordMetrics(&ro) // only what was saved is exported
 
 	for _, name := range d.Withdraw {
 		c := byName[name]
