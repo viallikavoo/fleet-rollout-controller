@@ -37,10 +37,13 @@ With these providers a node upgrade reinstalls the server. Cluster API's in-plac
 ## Node drains must always finish
 A node upgrade drains the node first, and a drain can wait forever on a pod disruption budget. Three rules keep upgrades moving:
 - **No blocking budgets.** The platform generates each service's disruption budget from its service file, always allowing at least one pod to move. A policy rejects any budget that allows none.
-- **A time limit per node.** Cluster API's drain timeout is set (it waits forever by default). After it, the node is drained by force and replaced. A critical rollout can set it shorter.
+- **A time limit per node.**
+  - On-prem: Cluster API's drain timeout and volume-detach timeout are both set (each waits forever by default). When they pass, Cluster API stops waiting and removes the machine; pods still on it stop with it.
+  - EKS managed node groups: a blocked eviction fails the update after 15 minutes. The update is then retried as a forced update.
+  - A critical rollout can use shorter limits.
 - **A stuck cluster is visible.** A cluster that passes its progress deadline shows as overdue and raises an alert that names what is blocking it.
 
-A forced drain can briefly interrupt a service that ignored the rules. That is the stated trade for a fleet that can always be patched.
+Removing a node that did not drain can briefly interrupt a service that ignored the rules. That is the stated trade for a fleet that can always be patched.
 
 ## Consequences
 - An OS image pipeline to maintain.
