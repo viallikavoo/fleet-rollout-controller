@@ -7,49 +7,53 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
 
 	fleetv1alpha1 "github.com/viallikavoo/fleet-rollout-controller/api/v1alpha1"
-	"github.com/viallikavoo/fleet-rollout-controller/internal/rollout"
 )
 
-const byRollout = "rollout" // label on every metric
+// Every metric is labelled by the rollout's namespace and name.
+var byRollout = []string{"namespace", "rollout"}
 
 // Rollout metrics, served on /metrics next to the framework's own.
 var (
 	clustersGauge = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "fleet_rollout_clusters", Help: "Clusters per phase in a rollout.",
-	}, []string{byRollout, "phase"})
+	}, append(byRollout, "phase"))
 	allowedRingGauge = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "fleet_rollout_allowed_ring", Help: "Highest ring the gate allows.",
-	}, []string{byRollout})
+	}, byRollout)
 	haltedGauge = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "fleet_rollout_halted", Help: "1 when the rollout has halted.",
-	}, []string{byRollout})
+	}, byRollout)
 	failureBudgetGauge = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "fleet_rollout_failure_budget", Help: "Failures that halt the rollout.",
-	}, []string{byRollout})
+	}, byRollout)
 	deadlineGauge = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "fleet_rollout_seconds_to_deadline", Help: "Seconds until the deadline; negative when overdue.",
-	}, []string{byRollout})
+	}, byRollout)
 )
 
 func init() {
 	metrics.Registry.MustRegister(clustersGauge, allowedRingGauge, haltedGauge, failureBudgetGauge, deadlineGauge)
 }
 
-func recordMetrics(ro *fleetv1alpha1.Rollout, d rollout.Decision, now time.Time) {
+// recordMetrics exports a rollout from its saved status, so the numbers are
+// the same after a restart and for rollouts that are waiting or complete.
+func recordMetrics(ro *fleetv1alpha1.Rollout, now time.Time) {
+	ns, name, st := ro.Namespace, ro.Name, ro.Status
 	for phase, n := range map[string]int32{
-		"pending": d.Counts.Pending, "upgrading": d.Counts.Upgrading, "done": d.Counts.Done,
-		"failed": d.Counts.Failed, "parked": d.Counts.Parked,
+		"pending": st.Pending, "upgrading": st.Upgrading, "done": st.Done, "failed": st.Failed, "parked": st.Parked,
 	} {
-		clustersGauge.WithLabelValues(ro.Name, phase).Set(float64(n))
+		clustersGauge.WithLabelValues(ns, name, phase).Set(float64(n))
 	}
-	allowedRingGauge.WithLabelValues(ro.Name).Set(float64(ro.Spec.AllowedRing))
-	failureBudgetGauge.WithLabelValues(ro.Name).Set(float64(ro.Spec.FailureBudget))
+	allowedRingGauge.WithLabelValues(ns, name).Set(float64(ro.Spec.AllowedRing))
+	failureBudgetGauge.WithLabelValues(ns, name).Set(float64(ro.Spec.FailureBudget))
 	halted := 0.0
-	if d.Halted {
+	if st.Halted {
 		halted = 1
 	}
-	haltedGauge.WithLabelValues(ro.Name).Set(halted)
-	if ro.Spec.Deadline != nil {
-		deadlineGauge.WithLabelValues(ro.Name).Set(ro.Spec.Deadline.Sub(now).Seconds())
+	haltedGauge.WithLabelValues(ns, name).Set(halted)
+	if ro.Spec.Deadline == nil {
+		deadlineGauge.DeleteLabelValues(ns, name) // no deadline, no countdown
+		return
 	}
+	deadlineGauge.WithLabelValues(ns, name).Set(ro.Spec.Deadline.Sub(now).Seconds())
 }

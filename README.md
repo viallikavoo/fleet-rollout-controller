@@ -4,7 +4,7 @@ A prototype rollout controller for a fleet of 300 Kubernetes clusters, on-prem a
 
 The design is in [docs/adr](docs/adr). This controller implements the rollout rules of [ADR 0003](docs/adr/0003-delivery-rollout-drift.md). Its scope is set in [ADR 0009](docs/adr/0009-prototype-scope.md).
 
-**Status: in progress.** The controller assigns versions inside the gate, keeps to the in-flight limit, halts on the failure budget, withdraws assignments that have not started, parks clusters it cannot reach, and runs one rollout at a time. Still to come: rollout metrics, soak, rollback and the demo.
+**Status: in progress.** The controller assigns versions inside the gate, keeps to the in-flight limit, halts on the failure budget, withdraws assignments that have not started, parks clusters it cannot reach, and runs one rollout at a time. It exports rollout metrics. Still to come: soak, rollback and the demo.
 
 ## The two resource kinds
 ![FleetCluster and Rollout: their fields and how they work together](docs/img/resource-kinds.png)
@@ -40,7 +40,7 @@ Go is pinned to 1.26 in the Makefile, the release the scaffold and the linter su
 
 - **Logs:** JSON on stdout.
 - **Metrics:** `/metrics`, served over HTTPS with authentication, including the built-in controller metrics.
-  Per rollout: `fleet_rollout_clusters{phase}` (pending, upgrading, done, failed, parked), `fleet_rollout_allowed_ring`, `fleet_rollout_halted`, `fleet_rollout_failure_budget`, `fleet_rollout_seconds_to_deadline` (negative when overdue).
+  Per rollout (labels `namespace`, `rollout`): `fleet_rollout_clusters{phase}` (pending, upgrading, done, failed, parked), `fleet_rollout_allowed_ring`, `fleet_rollout_halted`, `fleet_rollout_failure_budget`, `fleet_rollout_seconds_to_deadline` (negative when overdue).
 - **Health:** `/healthz` and `/readyz`.
 
 ## How this was built

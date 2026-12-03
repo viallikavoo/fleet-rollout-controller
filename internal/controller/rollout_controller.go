@@ -74,6 +74,7 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	if meta.IsStatusConditionTrue(ro.Status.Conditions, conditionComplete) {
+		recordMetrics(&ro, time.Now()) // from saved status, so it is there after a restart
 		return ctrl.Result{}, nil
 	}
 
@@ -119,7 +120,6 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		MaxInFlight: ro.Spec.MaxInFlight, FailureBudget: ro.Spec.FailureBudget,
 		StaleAfter: staleAfter, FailAfter: ro.Spec.FailAfter.Duration, Halted: ro.Status.Halted,
 	}, clusters, now)
-	recordMetrics(&ro, d, now)
 
 	// A waiting rollout only shows its counts: it halts nothing and writes to no cluster.
 	if waiting {
@@ -145,6 +145,7 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	if err := r.Status().Update(ctx, &ro); err != nil {
 		return ctrl.Result{}, err
 	}
+	recordMetrics(&ro, now) // only what was saved is exported
 
 	for _, name := range d.Withdraw {
 		c := byName[name]
