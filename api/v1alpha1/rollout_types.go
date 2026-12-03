@@ -79,6 +79,19 @@ type RolloutStatus struct {
 	// +optional
 	SoakedRings []int32 `json:"soakedRings,omitempty"`
 
+	// soakStart is when every cluster inside the gate became done. It is
+	// cleared when one stops being done, so the soak starts again.
+	// +optional
+	SoakStart *metav1.Time `json:"soakStart,omitempty"`
+
+	// soakRing is the ring the soak timer belongs to. A new gate starts a new soak.
+	// +optional
+	SoakRing int32 `json:"soakRing,omitempty"`
+
+	// overdue is true when the deadline has passed and clusters are not all done.
+	// +optional
+	Overdue bool `json:"overdue,omitempty"`
+
 	// halted is true once the failure budget is reached.
 	// +optional
 	Halted bool `json:"halted,omitempty"`

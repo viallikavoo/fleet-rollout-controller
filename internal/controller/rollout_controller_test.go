@@ -132,8 +132,10 @@ var _ = Describe("Rollout Controller", func() {
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "a", Namespace: ns}, a)).To(Succeed())
 		a.Status.ObservedVersion = newV
 		Expect(k8sClient.Status().Update(ctx, a)).To(Succeed())
-		ro := run("r1")
+		ro := run("r1") // done: the soak starts
 		Expect(ro.Status.Done).To(Equal(int32(1)))
+		Expect(ro.Status.Conditions).To(BeEmpty())
+		ro = run("r1") // the last ring has soaked: complete
 		Expect(ro.Status.Conditions).To(HaveLen(1))
 	})
 	It("lets a waiting rollout change nothing, even with the same target", func() {
@@ -141,7 +143,11 @@ var _ = Describe("Rollout Controller", func() {
 		b := cluster("b", 0)
 		newRollout("r1", 0)
 		time.Sleep(1100 * time.Millisecond) // creation time has one-second precision
-		newRollout("r2", 0)                 // same target, waiting behind r1
+		past := metav1.Time{Time: time.Now().Add(-time.Hour)}
+		Expect(k8sClient.Create(ctx, &fleetv1alpha1.Rollout{ // same target, waiting behind r1, deadline passed
+			ObjectMeta: metav1.ObjectMeta{Name: "r2", Namespace: ns},
+			Spec:       fleetv1alpha1.RolloutSpec{TargetVersion: newV, Deadline: &past},
+		})).To(Succeed())
 		for _, c := range []*fleetv1alpha1.FleetCluster{a, b} {
 			c.Spec.DesiredVersion = newV
 			Expect(k8sClient.Update(ctx, c)).To(Succeed())
@@ -152,7 +158,8 @@ var _ = Describe("Rollout Controller", func() {
 
 		ro := run("r2")
 		Expect(ro.Status.Halted).To(BeFalse())
-		Expect(desired("b")).To(Equal(newV)) // not withdrawn by the waiting rollout
+		Expect(desired("b")).To(Equal(newV))   // not withdrawn by the waiting rollout
+		Expect(ro.Status.Overdue).To(BeTrue()) // a waiting rollout still shows a missed deadline
 	})
 
 	// onClusterUpdate returns a reconciler whose cluster writes go through fn.
@@ -221,5 +228,58 @@ var _ = Describe("Rollout Controller", func() {
 		var ro fleetv1alpha1.Rollout
 		Expect(k8sClient.Get(ctx, key, &ro)).To(Succeed())
 		Expect(ro.Status.Halted).To(BeTrue())
+	})
+
+	It("rolls started clusters back, records the soak and marks an overdue rollout", func() {
+		a := cluster("a", 0)
+		past := metav1.Time{Time: time.Now().Add(-time.Hour)}
+		Expect(k8sClient.Create(ctx, &fleetv1alpha1.Rollout{
+			ObjectMeta: metav1.ObjectMeta{Name: "r1", Namespace: ns},
+			Spec:       fleetv1alpha1.RolloutSpec{TargetVersion: newV, PreviousVersion: oldV, Deadline: &past},
+		})).To(Succeed())
+		run("r1")
+		Expect(desired("a")).To(Equal(newV))
+
+		By("soaking once the ring is done: first pass starts the timer, second records the ring")
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "a", Namespace: ns}, a)).To(Succeed())
+		a.Status.ObservedVersion = newV
+		Expect(k8sClient.Status().Update(ctx, a)).To(Succeed())
+		b := cluster("b", 1) // outside the gate, so the rollout is not complete
+		ro := run("r1")
+		Expect(ro.Status.SoakStart).NotTo(BeNil())
+		Expect(ro.Status.Overdue).To(BeTrue())
+		ro = run("r1")
+		Expect(ro.Status.SoakedRings).To(Equal([]int32{0}))
+
+		By("a cluster going silent takes the soak back; it must soak again")
+		a.Status.LastSeen = &past
+		Expect(k8sClient.Status().Update(ctx, a)).To(Succeed())
+		ro = run("r1")
+		Expect(ro.Status.SoakedRings).To(BeEmpty())
+		a.Status.LastSeen = &metav1.Time{Time: time.Now()}
+		Expect(k8sClient.Status().Update(ctx, a)).To(Succeed())
+		run("r1")
+		ro = run("r1")
+		Expect(ro.Status.SoakedRings).To(Equal([]int32{0}))
+
+		By("the gate rises: the soak timer starts again for the new ring")
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "r1", Namespace: ns}, &ro)).To(Succeed())
+		ro.Spec.AllowedRing = 1
+		Expect(k8sClient.Update(ctx, &ro)).To(Succeed())
+		ro = run("r1")
+		Expect(ro.Status.SoakStart).To(BeNil())
+		Expect(desired(b.Name)).To(Equal(newV))
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "b", Namespace: ns}, b)).To(Succeed())
+		b.Spec.DesiredVersion = oldV // put b back so only a matters below
+		Expect(k8sClient.Update(ctx, b)).To(Succeed())
+
+		By("failing during the soak, with phase Done: the rollout halts and the cluster goes back")
+		a.Status.Phase = "Done"
+		a.Status.UnhealthySince = &past
+		Expect(k8sClient.Status().Update(ctx, a)).To(Succeed())
+		ro = run("r1")
+		Expect(ro.Status.Halted).To(BeTrue())
+		Expect(desired("a")).To(Equal(oldV))
+		Expect(desired(b.Name)).To(Equal(oldV))
 	})
 })
