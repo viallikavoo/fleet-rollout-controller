@@ -18,70 +18,108 @@ package controller
 
 import (
 	"context"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"k8s.io/apimachinery/pkg/api/errors"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
-
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	fleetv1alpha1 "github.com/viallikavoo/fleet-rollout-controller/api/v1alpha1"
 )
 
 var _ = Describe("Rollout Controller", func() {
-	Context("When reconciling a resource", func() {
-		const (
-			resourceName      = "test-resource"
-			resourceNamespace = "default"
-		)
+	const oldV, newV = "1.4.2", "1.5.0"
+	ctx := context.Background()
+	var ns string
 
-		ctx := context.Background()
-
-		typeNamespacedName := types.NamespacedName{
-			Name:      resourceName,
-			Namespace: resourceNamespace,
+	// cluster creates a healthy, fresh cluster on the old version.
+	cluster := func(name string, ring int32) *fleetv1alpha1.FleetCluster {
+		c := &fleetv1alpha1.FleetCluster{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+			Spec:       fleetv1alpha1.FleetClusterSpec{Site: "dc1", Provider: "onprem", Ring: ring, DesiredVersion: oldV},
 		}
-		rollout := &fleetv1alpha1.Rollout{}
+		Expect(k8sClient.Create(ctx, c)).To(Succeed())
+		c.Status = fleetv1alpha1.FleetClusterStatus{ObservedVersion: oldV, LastSeen: &metav1.Time{Time: time.Now()}}
+		Expect(k8sClient.Status().Update(ctx, c)).To(Succeed())
+		return c
+	}
+	newRollout := func(name string, allowedRing int32) {
+		Expect(k8sClient.Create(ctx, &fleetv1alpha1.Rollout{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+			Spec:       fleetv1alpha1.RolloutSpec{TargetVersion: newV, AllowedRing: allowedRing},
+		})).To(Succeed())
+	}
+	run := func(name string) fleetv1alpha1.Rollout {
+		r := &RolloutReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()}
+		key := types.NamespacedName{Name: name, Namespace: ns}
+		_, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+		var ro fleetv1alpha1.Rollout
+		Expect(k8sClient.Get(ctx, key, &ro)).To(Succeed())
+		return ro
+	}
+	desired := func(name string) string {
+		var c fleetv1alpha1.FleetCluster
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: name, Namespace: ns}, &c)).To(Succeed())
+		return c.Spec.DesiredVersion
+	}
 
-		BeforeEach(func() {
-			By("creating the custom resource for the Kind Rollout")
-			err := k8sClient.Get(ctx, typeNamespacedName, rollout)
-			if err != nil && errors.IsNotFound(err) {
-				resource := &fleetv1alpha1.Rollout{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      resourceName,
-						Namespace: resourceNamespace,
-					},
-					Spec: fleetv1alpha1.RolloutSpec{TargetVersion: "1.5.0"},
-				}
-				Expect(k8sClient.Create(ctx, resource)).To(Succeed())
-			}
-		})
+	BeforeEach(func() {
+		n := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "t-"}}
+		Expect(k8sClient.Create(ctx, n)).To(Succeed())
+		ns = n.Name
+	})
 
-		AfterEach(func() {
-			// TODO(user): Cleanup logic after each test, like removing the resource instance.
-			resource := &fleetv1alpha1.Rollout{}
-			err := k8sClient.Get(ctx, typeNamespacedName, resource)
-			Expect(err).NotTo(HaveOccurred())
+	It("assigns one cluster inside the gate and records the counts", func() {
+		cluster("a", 0)
+		cluster("b", 0)
+		cluster("c", 1)
+		newRollout("r1", 0)
 
-			By("Cleanup the specific resource instance Rollout")
-			Expect(k8sClient.Delete(ctx, resource)).To(Succeed())
-		})
-		It("should successfully reconcile the resource", func() {
-			By("Reconciling the created resource")
-			controllerReconciler := &RolloutReconciler{
-				Client: k8sClient,
-				Scheme: k8sClient.Scheme(),
-			}
+		ro := run("r1")
+		Expect(desired("a")).To(Equal(newV))
+		Expect(desired("b")).To(Equal(oldV)) // one at a time
+		Expect(desired("c")).To(Equal(oldV)) // outside the gate
+		Expect(ro.Status.Pending).To(Equal(int32(3)))
+	})
 
-			_, err := controllerReconciler.Reconcile(ctx, reconcile.Request{
-				NamespacedName: typeNamespacedName,
-			})
-			Expect(err).NotTo(HaveOccurred())
-			// TODO(user): Add more specific assertions depending on your controller's reconciliation logic.
-			// Example: If you expect a certain status condition after reconciliation, verify it here.
-		})
+	It("halts on a failure and withdraws what has not started", func() {
+		a := cluster("a", 0)
+		b := cluster("b", 0)
+		newRollout("r1", 0)
+		for _, c := range []*fleetv1alpha1.FleetCluster{a, b} {
+			c.Spec.DesiredVersion = newV
+			Expect(k8sClient.Update(ctx, c)).To(Succeed())
+		}
+		a.Status.Phase = "Upgrading" // started, and unhealthy for longer than failAfter
+		a.Status.UnhealthySince = &metav1.Time{Time: time.Now().Add(-time.Hour)}
+		Expect(k8sClient.Status().Update(ctx, a)).To(Succeed())
+
+		ro := run("r1")
+		Expect(ro.Status.Halted).To(BeTrue())
+		Expect(ro.Status.HaltReason).To(Equal("1 failed, budget 1"))
+		Expect(desired("b")).To(Equal(oldV))
+	})
+
+	It("lets only the oldest unfinished rollout act, then marks it complete", func() {
+		a := cluster("a", 0)
+		newRollout("r1", 0)
+		time.Sleep(1100 * time.Millisecond) // creation time has one-second precision
+		newRollout("r2", 0)
+
+		run("r2")
+		Expect(desired("a")).To(Equal(oldV))
+		run("r1")
+		Expect(desired("a")).To(Equal(newV))
+
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "a", Namespace: ns}, a)).To(Succeed())
+		a.Status.ObservedVersion = newV
+		Expect(k8sClient.Status().Update(ctx, a)).To(Succeed())
+		ro := run("r1")
+		Expect(ro.Status.Done).To(Equal(int32(1)))
+		Expect(ro.Status.Conditions).To(HaveLen(1))
 	})
 })

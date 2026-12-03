@@ -55,6 +55,12 @@ type RolloutSpec struct {
 	// +optional
 	FailureBudget int32 `json:"failureBudget,omitempty"`
 
+	// failAfter is how long a cluster may stay unhealthy after it starts
+	// upgrading before it counts as failed.
+	// +kubebuilder:default="10m"
+	// +optional
+	FailAfter metav1.Duration `json:"failAfter,omitempty"`
+
 	// maxInFlight is how many clusters may upgrade at once.
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:default=1

@@ -49,9 +49,9 @@ type FleetClusterStatus struct {
 	// +optional
 	ObservedVersion string `json:"observedVersion,omitempty"`
 
-	// healthy is the cluster's own health report.
+	// unhealthySince is when the cluster began reporting unhealthy. Empty while healthy.
 	// +optional
-	Healthy bool `json:"healthy,omitempty"`
+	UnhealthySince *metav1.Time `json:"unhealthySince,omitempty"`
 
 	// lastSeen is when the cluster last reported. Old means unreachable.
 	// +optional
