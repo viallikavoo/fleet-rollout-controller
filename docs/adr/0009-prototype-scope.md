@@ -17,7 +17,9 @@ Two resource kinds:
 | Kind | Holds |
 |---|---|
 | `FleetCluster` | One record per cluster. Spec: site, provider, ring, desired version. Status: observed version, healthy, last seen, phase. |
-| `Rollout` | Spec: target version, whether the change can be rolled back, soak time, failure budget, in-flight limit, deadline, paused. Status: current ring, counts per phase, halted and why. |
+| `Rollout` | Spec: target version, whether the change can be rolled back, the highest ring that may go (the gate), a freeze flag, soak time, failure budget, in-flight limit, deadline. Status: counts per phase, which rings have soaked, halted and why. |
+
+In production one copy runs in each cell and sees only that cell's clusters (ADR 0003, as revised in PR #17). The prototype runs one copy over all 300 records, as if the fleet were one cell. The rules are the same.
 
 How it works:
 - All decisions are in one function, `Plan(state, now)`. It makes no Kubernetes calls and takes the clock as input, so it is tested with a table of cases.
@@ -30,7 +32,9 @@ How it works:
 | Part | In the prototype | In production |
 |---|---|---|
 | Rollout rules | Built | The same code |
-| Fleet inventory | 300 `FleetCluster` records in one API server | Records fed by the nine cells (ADR 0008, proposed in a separate PR) |
+| Cluster records | 300 `FleetCluster` records in one API server | Each cell holds the records of its own clusters (ADR 0008, PR #13) |
+| The gate in Git | The `Rollout` record is edited by the demo script | The rollout file in Git, pulled by every cell; a reviewed change moves the gate |
+| The fleet freeze job | The demo sets the freeze flag | A small job that sets it when fleet alerts fire |
 | Applying a version to a cluster | A simulator sets the observed version after a delay, or fails it | The cell upgrades the cluster (Cluster API) or delivers the add-on (Argo CD) |
 | Health and reachability | The simulator flips them on a script | Reports from each cluster |
 | Time | An injected clock, sped up in the demo | Real time |
@@ -38,7 +42,7 @@ How it works:
 ## Acceptance cases
 Each is a test and is asserted by the demo.
 
-1. A ring starts only after the previous ring has soaked with fresh health.
+1. Only clusters whose ring is at or below the gate are assigned. A ring is reported as soaked only after its clusters stayed healthy for the soak time, with fresh health.
 2. No more clusters upgrade at once than the in-flight limit.
 3. When failures reach the budget the rollout halts and assignments that have not started are withdrawn.
 4. A cluster that is unreachable before it is assigned is parked, the ring continues, and the cluster catches up when it returns. A cluster that goes silent after it was assigned blocks its ring until it reports again. Silence is never counted as a failure or as success; past a set time it shows as overdue.
@@ -47,6 +51,7 @@ Each is a test and is asserted by the demo.
 7. Stale health blocks progress.
 8. For add-ons, policies and apps, rollback assigns the previous version to the clusters that got the new one. A Kubernetes version rollout has no rollback: it halts and waits for a fixed version (ADR 0003).
 9. A passed deadline shows in status and metrics.
+10. Fail closed: with the freeze flag set, nothing new starts.
 
 ## Operations and signals
 - **Logs:** structured JSON on STDOUT, with rollout, ring and cluster on every line.
