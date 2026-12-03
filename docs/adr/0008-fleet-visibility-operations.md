@@ -13,6 +13,11 @@ Nine cells mean nine Cluster API and nine Argo CD instances. Nobody should have 
 - Each cell reports its clusters. A record that is not refreshed in time is marked stale; a stale cluster is treated as unreachable, not as healthy.
 - The inventory answers "which clusters run version X" and "which clusters are behind" in one query. The rollout controller reads it.
 
+**The rollout status is the operator's single view of a rollout.**
+- The rollout controller follows the rollout across all nine cells and writes progress onto the rollout itself: current ring, clusters done, failed and parked, and whether it has halted.
+- The operator reads that one status, or the dashboard built from it. They do not watch nine Argo CD instances.
+- When a person is needed, an alert comes to them with the rollout, the cluster and the cell. Only then do they open that one cell's Argo CD, through the link.
+
 **One place for metrics and alerts.**
 - Every cell forwards its metrics to a central store, tagged with the cell name: Cluster API, Argo CD, the rollout controller, and each cluster's health.
 - Fleet dashboards: version compliance, rollout progress, parked and overdue clusters, drift per cluster, cell health.
