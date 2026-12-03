@@ -83,7 +83,11 @@ last_body=$(gh api "repos/$repo/pulls/$pr/reviews?per_page=100" \
 last_sha=$(grep -o '^<!-- agent-review round=[0-9]* sha=[0-9a-f]*' <<<"$last_body" | sed 's/.*sha=//' || true)
 if [ -n "$last_sha" ] && [ "$last_sha" != "$head" ]; then
   git fetch -q origin "$base" "pull/$pr/head"
-  own_change() { git diff "$(git merge-base "origin/$base" "$1")" "$1" | git patch-id --stable | cut -d' ' -f1; }
+  # Exact text of the change, whitespace included. Only blob ids and hunk line numbers are dropped.
+  own_change() {
+    git diff "$(git merge-base "origin/$base" "$1")" "$1" |
+      sed -E -e '/^index [0-9a-f]+\.\.[0-9a-f]+/d' -e 's/^@@ [^@]* @@/@@/' | shasum -a 256 | cut -d' ' -f1
+  }
   if [ "$(own_change "$last_sha")" = "$(own_change "$head")" ]; then
     if grep -q '^## 🟢 PASS' <<<"$last_body"; then
       status success "carried over: only the base branch changed"
