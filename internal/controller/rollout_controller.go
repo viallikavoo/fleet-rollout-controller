@@ -97,7 +97,7 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	}
 	// A waiting rollout is planned as if frozen: it shows its counts and assigns nothing.
 	active := oldestUnfinished(all.Items)
-	waiting := active != ro.Name
+	waiting := !ro.Status.Halted && active != ro.Name // a halted rollout still finishes its own halt
 	if waiting {
 		log.Info("waiting for another rollout", "rollout", ro.Name, "active", active)
 	}
@@ -235,10 +235,11 @@ func overdue(ro *fleetv1alpha1.Rollout, done bool, now time.Time) bool {
 	return ro.Spec.Deadline != nil && now.After(ro.Spec.Deadline.Time) && !done
 }
 
-// oldestUnfinished returns the name of the rollout whose turn it is.
+// oldestUnfinished returns the name of the rollout whose turn it is. A halted
+// rollout no longer holds the queue, so a rollout with the fix can follow it.
 func oldestUnfinished(rollouts []fleetv1alpha1.Rollout) string {
 	open := slices.DeleteFunc(slices.Clone(rollouts), func(r fleetv1alpha1.Rollout) bool {
-		return meta.IsStatusConditionTrue(r.Status.Conditions, conditionComplete)
+		return r.Status.Halted || meta.IsStatusConditionTrue(r.Status.Conditions, conditionComplete)
 	})
 	if len(open) == 0 {
 		return ""
