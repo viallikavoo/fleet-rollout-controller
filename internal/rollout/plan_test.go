@@ -10,7 +10,8 @@ const (
 	oldV = "1.4.2"
 	newV = "1.5.0"
 
-	oneFailed = "1 failed, budget 1"
+	oneFailed  = "1 failed, budget 1"
+	noneFailed = "0 failed, budget 1"
 )
 
 var now = time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
@@ -163,7 +164,7 @@ func TestPlan(t *testing.T) {
 			gate:     withPrevious,
 			clusters: []Cluster{done("a", 0), failed("b", 1), assigned("c", 1), waiting("d", 1)},
 			want: Decision{Halted: true, Reason: oneFailed,
-				Withdraw: []string{"c"}, Rollback: []string{"a", "b"}},
+				Withdraw: []string{"c"}, Rollback: []string{"b", "a"}}, // b still holds a slot, so it goes first
 		},
 		{
 			name:     "a finished cluster that stays unhealthy is a failure, whatever its phase",
@@ -172,10 +173,29 @@ func TestPlan(t *testing.T) {
 			want:     Decision{Halted: true, Reason: oneFailed},
 		},
 		{
+			name:     "rollback keeps to the in-flight limit: finished clusters wait for a slot",
+			gate:     func() Gate { g := gate(1, 1); g.Previous = oldV; return g }(),
+			clusters: []Cluster{done("a", 0), done("b", 1), failed("c", 1)},
+			want:     Decision{Halted: true, Reason: oneFailed, Rollback: []string{"c"}},
+		},
+		{
+			name:     "a silent cluster on the target already holds its slot and goes back at once",
+			gate:     func() Gate { g := gate(1, 1); g.Previous = oldV; g.Halted = true; return g }(),
+			clusters: []Cluster{silent(done("a", 0)), done("b", 1)},
+			want:     Decision{Halted: true, Reason: noneFailed, Rollback: []string{"a"}},
+		},
+		{
+			name: "rollback continues once the first cluster is back",
+			gate: func() Gate { g := gate(1, 1); g.Previous = oldV; g.Halted = true; return g }(),
+			clusters: []Cluster{done("a", 0), done("b", 1),
+				{Name: "c", Ring: 1, Desired: oldV, Observed: oldV, LastSeen: now}},
+			want: Decision{Halted: true, Reason: noneFailed, Rollback: []string{"a"}},
+		},
+		{
 			name:     "a halted rollout stays halted even when nothing is failing now",
 			gate:     halted,
 			clusters: []Cluster{done("a", 0), waiting("b", 1)},
-			want:     Decision{Halted: true, Reason: "0 failed, budget 1"},
+			want:     Decision{Halted: true, Reason: noneFailed},
 		},
 		{
 			name:     "unreachable before its turn is parked and the ring continues",
@@ -205,7 +225,7 @@ func TestPlan(t *testing.T) {
 			name:     "after a halt a returning cluster gets nothing new",
 			gate:     halted,
 			clusters: []Cluster{waiting("a", 1)},
-			want:     Decision{Halted: true, Reason: "0 failed, budget 1"},
+			want:     Decision{Halted: true, Reason: noneFailed},
 		},
 	}
 

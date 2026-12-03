@@ -214,6 +214,10 @@ func (in *RolloutStatus) DeepCopyInto(out *RolloutStatus) {
 		in, out := &in.SoakStart, &out.SoakStart
 		*out = (*in).DeepCopy()
 	}
+	if in.LastPass != nil {
+		in, out := &in.LastPass, &out.LastPass
+		*out = (*in).DeepCopy()
+	}
 	if in.Conditions != nil {
 		in, out := &in.Conditions, &out.Conditions
 		*out = make([]v1.Condition, len(*in))

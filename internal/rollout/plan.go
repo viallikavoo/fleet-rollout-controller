@@ -57,7 +57,8 @@ type Decision struct {
 //   - Failed means: started the upgrade and unhealthy for FailAfter or longer.
 //     A failed cluster keeps its slot until it reports the target version.
 //   - Failures reach the budget: halt, and withdraw what has not started.
-//     With a previous version set, clusters that started go back to it.
+//     With a previous version set, clusters that started go back to it,
+//     within the in-flight limit.
 //   - Only rings up to AllowedRing go, lower rings first.
 //   - Never more than MaxInFlight clusters upgrade at once, whatever version
 //     they are moving to. Within a ring, clusters go in name order.
@@ -65,7 +66,7 @@ type Decision struct {
 //     assignment: it keeps its slot and is never counted as done or as failed.
 func Plan(g Gate, clusters []Cluster, now time.Time) Decision {
 	var d Decision
-	var waiting, notStarted, started []Cluster
+	var waiting, notStarted, startedBusy, startedIdle []Cluster
 	inFlight, inGate, doneInGate, doneAtGate := int32(0), int32(0), int32(0), int32(0)
 
 	for _, c := range clusters {
@@ -78,14 +79,7 @@ func Plan(g Gate, clusters []Cluster, now time.Time) Decision {
 		if c.Ring <= g.AllowedRing {
 			inGate++
 		}
-		switch {
-		case !assigned:
-		case !begun:
-			notStarted = append(notStarted, c)
-		default:
-			started = append(started, c)
-		}
-
+		before := inFlight
 		switch {
 		case assigned && begun && reachable && unhealthy && now.Sub(c.UnhealthySince) >= g.FailAfter:
 			d.Counts.Failed++
@@ -115,43 +109,70 @@ func Plan(g Gate, clusters []Cluster, now time.Time) Decision {
 			d.Counts.Pending++
 			waiting = append(waiting, c)
 		}
+
+		// For a halt: who has not started, who already holds a slot, who is settled.
+		switch {
+		case !assigned:
+		case !begun:
+			notStarted = append(notStarted, c)
+		case inFlight > before:
+			startedBusy = append(startedBusy, c)
+		default:
+			startedIdle = append(startedIdle, c)
+		}
 	}
 
 	// The gate ring itself must give evidence: at least one of its clusters is done.
 	d.RingDone = doneAtGate > 0 && doneInGate+d.Counts.Parked == inGate
 
 	if g.Halted || d.Counts.Failed >= g.FailureBudget {
-		return halt(d, g, notStarted, started)
+		return halt(d, g, notStarted, startedBusy, startedIdle, inFlight)
 	}
 	if g.Frozen {
 		return d
 	}
 
-	slices.SortFunc(waiting, func(a, b Cluster) int {
-		return cmp.Or(cmp.Compare(a.Ring, b.Ring), cmp.Compare(a.Name, b.Name))
-	})
-	for _, c := range waiting {
-		if inFlight >= g.MaxInFlight {
-			break
-		}
-		d.Assign = append(d.Assign, c.Name)
-		inFlight++
-	}
+	d.Assign = next(waiting, g.MaxInFlight-inFlight)
 	return d
 }
 
+// next picks up to free waiting clusters: lowest ring first, then by name.
+func next(waiting []Cluster, free int32) []string {
+	slices.SortFunc(waiting, func(a, b Cluster) int {
+		return cmp.Or(cmp.Compare(a.Ring, b.Ring), cmp.Compare(a.Name, b.Name))
+	})
+	var names []string
+	for _, c := range waiting {
+		if int32(len(names)) >= free {
+			break
+		}
+		names = append(names, c.Name)
+	}
+	return names
+}
+
 // halt stops the rollout: unstarted assignments are withdrawn, and with a
-// previous version set, started clusters go back to it.
-func halt(d Decision, g Gate, notStarted, started []Cluster) Decision {
+// previous version set, started clusters go back to it. Rolling back is a
+// change too, so it keeps to the in-flight limit: clusters that already hold a
+// slot go back at once; the others follow as slots free up.
+func halt(d Decision, g Gate, notStarted, busy, idle []Cluster, inFlight int32) Decision {
 	d.Halted = true
 	d.Reason = fmt.Sprintf("%d failed, budget %d", d.Counts.Failed, g.FailureBudget)
 	for _, c := range notStarted {
 		d.Withdraw = append(d.Withdraw, c.Name)
 	}
-	if g.Previous != "" {
-		for _, c := range started {
-			d.Rollback = append(d.Rollback, c.Name)
+	if g.Previous == "" {
+		return d
+	}
+	for _, c := range busy {
+		d.Rollback = append(d.Rollback, c.Name)
+	}
+	for _, c := range idle {
+		if inFlight >= g.MaxInFlight {
+			break
 		}
+		d.Rollback = append(d.Rollback, c.Name)
+		inFlight++
 	}
 	return d
 }
