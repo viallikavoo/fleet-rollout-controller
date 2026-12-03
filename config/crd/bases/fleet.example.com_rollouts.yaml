@@ -185,6 +185,12 @@ spec:
               halted:
                 description: halted is true once the failure budget is reached.
                 type: boolean
+              lastPass:
+                description: |-
+                  lastPass is when the controller last looked at this rollout. A long gap
+                  means health was not watched, so the soak starts again.
+                format: date-time
+                type: string
               overdue:
                 description: overdue is true when the deadline has passed and clusters
                   are not all done.

@@ -84,6 +84,11 @@ type RolloutStatus struct {
 	// +optional
 	SoakStart *metav1.Time `json:"soakStart,omitempty"`
 
+	// lastPass is when the controller last looked at this rollout. A long gap
+	// means health was not watched, so the soak starts again.
+	// +optional
+	LastPass *metav1.Time `json:"lastPass,omitempty"`
+
 	// soakRing is the ring the soak timer belongs to. A new gate starts a new soak.
 	// +optional
 	SoakRing int32 `json:"soakRing,omitempty"`

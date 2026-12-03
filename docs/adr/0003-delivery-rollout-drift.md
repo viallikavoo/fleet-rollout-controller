@@ -43,6 +43,7 @@ services/                        one file per service, written by the applicatio
 - The platform renders each cluster file into the Cluster API objects that build the cluster and into the cluster's record (`FleetCluster`) for the rollout controller. CI shows the rendered result in the pull request.
 - Each cell's Argo CD pulls its own `clusters/<site>/` folder, plus `profiles/` and `rollouts/`.
 - An application team adds or changes its service file ([0006](0006-team-interface.md)). It states needs; the platform matches them to cluster labels and deploys through Argo CD. Teams get no write access to a cluster.
+- Who owns a cluster's version: the cluster file gives the version the cluster is built with. After that the rollout controller owns it. Argo CD is told to ignore that one field on the Cluster API object, so correcting drift never undoes an upgrade.
 - A person writes the Rollout file. The rollout controller writes only the desired version on cluster records.
 
 ## Rollout, halt, rollback
