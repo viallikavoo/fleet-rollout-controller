@@ -74,7 +74,7 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	if meta.IsStatusConditionTrue(ro.Status.Conditions, conditionComplete) {
-		recordMetrics(&ro, time.Now()) // from saved status, so it is there after a restart
+		recordMetrics(&ro) // from saved status, so it is there after a restart
 		return ctrl.Result{}, nil
 	}
 
@@ -128,7 +128,7 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		if err := r.Status().Update(ctx, &ro); err != nil {
 			return ctrl.Result{}, err
 		}
-		recordMetrics(&ro, now)
+		recordMetrics(&ro)
 		return ctrl.Result{RequeueAfter: recheck}, nil
 	}
 
@@ -149,7 +149,7 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	if err := r.Status().Update(ctx, &ro); err != nil {
 		return ctrl.Result{}, err
 	}
-	recordMetrics(&ro, now) // only what was saved is exported
+	recordMetrics(&ro) // only what was saved is exported
 
 	for _, name := range d.Withdraw {
 		c := byName[name]

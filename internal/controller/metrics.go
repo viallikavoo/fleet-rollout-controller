@@ -1,10 +1,7 @@
 package controller
 
 import (
-	"time"
-
 	"github.com/prometheus/client_golang/prometheus"
-	"k8s.io/apimachinery/pkg/api/meta"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
 
 	fleetv1alpha1 "github.com/viallikavoo/fleet-rollout-controller/api/v1alpha1"
@@ -28,7 +25,8 @@ var (
 		Name: "fleet_rollout_failure_budget", Help: "Failures that halt the rollout.",
 	}, byRollout)
 	deadlineGauge = prometheus.NewGaugeVec(prometheus.GaugeOpts{
-		Name: "fleet_rollout_seconds_to_deadline", Help: "Seconds until the deadline; negative when overdue.",
+		Name: "fleet_rollout_deadline_timestamp_seconds",
+		Help: "The deadline as Unix time. Time left is this minus time(), so it is never stale.",
 	}, byRollout)
 )
 
@@ -38,7 +36,7 @@ func init() {
 
 // recordMetrics exports a rollout from its saved status, so the numbers are
 // the same after a restart and for rollouts that are waiting or complete.
-func recordMetrics(ro *fleetv1alpha1.Rollout, now time.Time) {
+func recordMetrics(ro *fleetv1alpha1.Rollout) {
 	ns, name, st := ro.Namespace, ro.Name, ro.Status
 	for phase, n := range map[string]int32{
 		"pending": st.Pending, "upgrading": st.Upgrading, "done": st.Done, "failed": st.Failed, "parked": st.Parked,
@@ -52,10 +50,9 @@ func recordMetrics(ro *fleetv1alpha1.Rollout, now time.Time) {
 		halted = 1
 	}
 	haltedGauge.WithLabelValues(ns, name).Set(halted)
-	// No countdown without a deadline, or once the rollout is complete.
-	if ro.Spec.Deadline == nil || meta.IsStatusConditionTrue(st.Conditions, conditionComplete) {
+	if ro.Spec.Deadline == nil {
 		deadlineGauge.DeleteLabelValues(ns, name)
 		return
 	}
-	deadlineGauge.WithLabelValues(ns, name).Set(ro.Spec.Deadline.Sub(now).Seconds())
+	deadlineGauge.WithLabelValues(ns, name).Set(float64(ro.Spec.Deadline.Unix()))
 }
