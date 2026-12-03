@@ -116,7 +116,8 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 
 	now := time.Now()
 	d := rollout.Plan(rollout.Gate{
-		Target: ro.Spec.TargetVersion, AllowedRing: ro.Spec.AllowedRing, Frozen: ro.Spec.Frozen || waiting,
+		Target: ro.Spec.TargetVersion, Previous: ro.Spec.PreviousVersion,
+		AllowedRing: ro.Spec.AllowedRing, Frozen: ro.Spec.Frozen || waiting,
 		MaxInFlight: ro.Spec.MaxInFlight, FailureBudget: ro.Spec.FailureBudget,
 		StaleAfter: staleAfter, FailAfter: ro.Spec.FailAfter.Duration, Halted: ro.Status.Halted,
 	}, clusters, now)
@@ -133,24 +134,20 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	}
 
 	// Save progress and any halt first, so a failed cluster write cannot lose it.
-	if d.Halted && !ro.Status.Halted {
-		log.Info("halted", "rollout", ro.Name, "reason", d.Reason)
-		ro.Status.HaltReason = d.Reason
-	}
-	ro.Status.Halted = d.Halted
-	ro.Status.Pending, ro.Status.Upgrading = d.Counts.Pending, d.Counts.Upgrading
-	ro.Status.Done, ro.Status.Failed, ro.Status.Parked = d.Counts.Done, d.Counts.Failed, d.Counts.Parked
-	if n := len(clusters); n > 0 && int(d.Counts.Done) == n {
-		meta.SetStatusCondition(&ro.Status.Conditions, metav1.Condition{
-			Type: conditionComplete, Status: metav1.ConditionTrue, Reason: "AllClustersDone",
-		})
-		log.Info("complete", "rollout", ro.Name)
-	}
+	r.setStatus(ctx, &ro, d, len(clusters), now)
 	if err := r.Status().Update(ctx, &ro); err != nil {
 		return ctrl.Result{}, err
 	}
 	recordMetrics(&ro) // only what was saved is exported
 
+	for _, name := range d.Rollback {
+		c := byName[name]
+		c.Spec.DesiredVersion = ro.Spec.PreviousVersion
+		if err := r.Update(ctx, c); err != nil {
+			return ctrl.Result{}, err
+		}
+		log.Info("rolled back", "rollout", ro.Name, "cluster", name, "version", ro.Spec.PreviousVersion)
+	}
 	for _, name := range d.Withdraw {
 		c := byName[name]
 		c.Spec.DesiredVersion = c.Status.ObservedVersion // back to what it runs
@@ -177,6 +174,45 @@ func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		log.Info("assigned", "rollout", ro.Name, "cluster", name, "version", ro.Spec.TargetVersion)
 	}
 	return ctrl.Result{RequeueAfter: recheck}, nil
+}
+
+// setStatus copies the plan's result into the rollout's status: counts, halt,
+// soak, overdue and complete.
+func (r *RolloutReconciler) setStatus(ctx context.Context, ro *fleetv1alpha1.Rollout, d rollout.Decision, total int, now time.Time) {
+	log := logf.FromContext(ctx)
+	st := &ro.Status
+	if d.Halted && !st.Halted {
+		log.Info("halted", "rollout", ro.Name, "reason", d.Reason)
+		st.HaltReason = d.Reason
+	}
+	st.Halted = d.Halted
+	st.Pending, st.Upgrading = d.Counts.Pending, d.Counts.Upgrading
+	st.Done, st.Failed, st.Parked = d.Counts.Done, d.Counts.Failed, d.Counts.Parked
+
+	// Soak: the ring at the gate counts once it has stayed done for the soak time.
+	soaked := slices.Contains(st.SoakedRings, ro.Spec.AllowedRing)
+	switch {
+	case !d.RingDone: // also takes back an earlier soak: the ring must soak again
+		st.SoakStart = nil
+		st.SoakedRings = slices.DeleteFunc(st.SoakedRings, func(r int32) bool { return r == ro.Spec.AllowedRing })
+		soaked = false
+	case st.SoakStart == nil || st.SoakRing != ro.Spec.AllowedRing:
+		st.SoakStart, st.SoakRing = &metav1.Time{Time: now}, ro.Spec.AllowedRing
+	case !soaked && now.Sub(st.SoakStart.Time) >= ro.Spec.Soak.Duration:
+		st.SoakedRings = append(st.SoakedRings, ro.Spec.AllowedRing)
+		soaked = true
+		log.Info("ring soaked", "rollout", ro.Name, "ring", ro.Spec.AllowedRing)
+	}
+
+	// Complete: every cluster is done and the last ring has soaked.
+	allDone := total > 0 && int(d.Counts.Done) == total
+	st.Overdue = ro.Spec.Deadline != nil && now.After(ro.Spec.Deadline.Time) && !allDone
+	if allDone && soaked {
+		meta.SetStatusCondition(&st.Conditions, metav1.Condition{
+			Type: conditionComplete, Status: metav1.ConditionTrue, Reason: "AllClustersDone",
+		})
+		log.Info("complete", "rollout", ro.Name)
+	}
 }
 
 // oldestUnfinished returns the name of the rollout whose turn it is.

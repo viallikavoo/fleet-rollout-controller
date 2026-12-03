@@ -185,6 +185,10 @@ spec:
               halted:
                 description: halted is true once the failure budget is reached.
                 type: boolean
+              overdue:
+                description: overdue is true when the deadline has passed and clusters
+                  are not all done.
+                type: boolean
               parked:
                 format: int32
                 type: integer
@@ -192,6 +196,17 @@ spec:
                 description: Cluster counts per phase.
                 format: int32
                 type: integer
+              soakRing:
+                description: soakRing is the ring the soak timer belongs to. A new
+                  gate starts a new soak.
+                format: int32
+                type: integer
+              soakStart:
+                description: |-
+                  soakStart is when every cluster inside the gate became done. It is
+                  cleared when one stops being done, so the soak starts again.
+                format: date-time
+                type: string
               soakedRings:
                 description: soakedRings lists the rings that have stayed healthy
                   for the soak time.

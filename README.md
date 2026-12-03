@@ -4,7 +4,7 @@ A prototype rollout controller for a fleet of 300 Kubernetes clusters, on-prem a
 
 The design is in [docs/adr](docs/adr). This controller implements the rollout rules of [ADR 0003](docs/adr/0003-delivery-rollout-drift.md). Its scope is set in [ADR 0009](docs/adr/0009-prototype-scope.md).
 
-**Status: in progress.** The controller assigns versions inside the gate, keeps to the in-flight limit, halts on the failure budget, withdraws assignments that have not started, parks clusters it cannot reach, and runs one rollout at a time. It exports rollout metrics. Still to come: soak, rollback and the demo.
+**Status: in progress.** The controller assigns versions inside the gate, keeps to the in-flight limit, halts on the failure budget, withdraws assignments that have not started, parks clusters it cannot reach, and runs one rollout at a time. It records when a ring has soaked, rolls a halted change back to the previous version when there is one, flags an overdue rollout, and exports rollout metrics. Still to come: the demo.
 
 ## The two resource kinds
 ![FleetCluster and Rollout: their fields and how they work together](docs/img/resource-kinds.png)

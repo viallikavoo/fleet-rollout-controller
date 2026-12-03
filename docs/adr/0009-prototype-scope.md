@@ -17,7 +17,7 @@ Two resource kinds:
 | Kind | Holds |
 |---|---|
 | `FleetCluster` | One record per cluster. Spec: site, provider, ring, desired version. Status: observed version, unhealthy since, last seen, phase. |
-| `Rollout` | Spec: target version, whether the change can be rolled back, the highest ring that may go (the gate), a freeze flag, soak time, failure budget, in-flight limit, deadline. Status: counts per phase, which rings have soaked, halted and why. |
+| `Rollout` | Spec: target version, whether the change can be rolled back, the highest ring that may go (the gate), a freeze flag, soak time, failure budget, in-flight limit, deadline. Status: counts per phase, when the current soak started, which rings have soaked, halted and why, overdue. |
 
 In production one copy runs in each cell and sees only that cell's clusters (ADR 0003, as revised in PR #17). The prototype runs one copy over all 300 records, as if the fleet were one cell. The rules are the same.
 
@@ -31,6 +31,7 @@ How it works:
 - A cluster counts as failed when it has started the upgrade and has reported unhealthy for longer than a set time (`failAfter`). A short unhealthy moment during an upgrade is not a failure.
 - A failed cluster keeps its in-flight slot until it reports the target version.
 - A cluster that is unhealthy before its turn is skipped like an unreachable one, so a cluster that was already sick cannot halt the rollout.
+- A ring where every cluster is parked never counts as soaked: no evidence, no promotion. A person decides whether to raise the gate.
 - A cluster that is still moving to any version counts toward the in-flight limit and is left alone until it finishes.
 
 ## Built and simulated

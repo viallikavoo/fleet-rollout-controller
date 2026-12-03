@@ -65,6 +65,8 @@ func TestPlan(t *testing.T) {
 	halted.Halted = true
 	budget2 := gate(1, 1)
 	budget2.FailureBudget = 2
+	withPrevious := gate(1, 3)
+	withPrevious.Previous = oldV
 
 	tests := []struct {
 		name     string
@@ -157,6 +159,13 @@ func TestPlan(t *testing.T) {
 			want:     Decision{Parked: []string{"a"}, Assign: []string{"b"}},
 		},
 		{
+			name:     "with a previous version, a halt sends started clusters back to it",
+			gate:     withPrevious,
+			clusters: []Cluster{done("a", 0), failed("b", 1), assigned("c", 1), waiting("d", 1)},
+			want: Decision{Halted: true, Reason: oneFailed,
+				Withdraw: []string{"c"}, Rollback: []string{"a", "b"}},
+		},
+		{
 			name:     "a finished cluster that stays unhealthy is a failure, whatever its phase",
 			gate:     gate(1, 1),
 			clusters: []Cluster{unhealthyFor(Cluster{Name: "a", Desired: newV, Observed: newV, LastSeen: now}, time.Hour)},
@@ -203,7 +212,7 @@ func TestPlan(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := Plan(tt.gate, tt.clusters, now)
-			got.Counts = Counts{} // counted in TestPlanCounts
+			got.Counts, got.RingDone = Counts{}, false // checked in their own tests
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("Plan() = %+v, want %+v", got, tt.want)
 			}
@@ -232,5 +241,26 @@ func TestPlanCounts(t *testing.T) {
 	want := Counts{Done: 1, Upgrading: 1, Parked: 1, Pending: 2}
 	if got != want {
 		t.Errorf("Counts = %+v, want %+v", got, want)
+	}
+}
+
+func TestPlanRingDone(t *testing.T) {
+	tests := []struct {
+		name     string
+		clusters []Cluster
+		want     bool
+	}{
+		{"all done", []Cluster{done("a", 0), done("b", 1), waiting("c", 2)}, true},
+		{"parked clusters do not hold the ring back", []Cluster{done("a", 0), silent(waiting("b", 1))}, true},
+		{"one still upgrading", []Cluster{done("a", 0), upgrading("b", 1)}, false},
+		{"stale health does not count", []Cluster{done("a", 0), silent(done("b", 1))}, false},
+		{"a ring that is all parked gives no evidence", []Cluster{silent(waiting("a", 0))}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Plan(gate(1, 1), tt.clusters, now).RingDone; got != tt.want {
+				t.Errorf("RingDone = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

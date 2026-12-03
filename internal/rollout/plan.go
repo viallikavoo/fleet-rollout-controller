@@ -24,6 +24,7 @@ type Cluster struct {
 // Gate is the part of a Rollout that says how far it may go.
 type Gate struct {
 	Target        string
+	Previous      string // version to return to on a halt; empty means no rollback
 	AllowedRing   int32
 	Frozen        bool
 	MaxInFlight   int32
@@ -42,7 +43,9 @@ type Counts struct {
 type Decision struct {
 	Assign   []string // give these clusters the target version
 	Withdraw []string // take the target back: assigned but not started
+	Rollback []string // on a halt: give these the previous version again
 	Parked   []string // unreachable or unhealthy before their turn; skipped for now
+	RingDone bool     // every cluster inside the gate is done or parked
 	Halted   bool
 	Reason   string
 	Counts   Counts
@@ -54,6 +57,7 @@ type Decision struct {
 //   - Failed means: started the upgrade and unhealthy for FailAfter or longer.
 //     A failed cluster keeps its slot until it reports the target version.
 //   - Failures reach the budget: halt, and withdraw what has not started.
+//     With a previous version set, clusters that started go back to it.
 //   - Only rings up to AllowedRing go, lower rings first.
 //   - Never more than MaxInFlight clusters upgrade at once, whatever version
 //     they are moving to. Within a ring, clusters go in name order.
@@ -61,8 +65,8 @@ type Decision struct {
 //     assignment: it keeps its slot and is never counted as done or as failed.
 func Plan(g Gate, clusters []Cluster, now time.Time) Decision {
 	var d Decision
-	var waiting, notStarted []Cluster
-	inFlight := int32(0)
+	var waiting, notStarted, started []Cluster
+	inFlight, inGate, doneInGate := int32(0), int32(0), int32(0)
 
 	for _, c := range clusters {
 		reachable := now.Sub(c.LastSeen) <= g.StaleAfter
@@ -71,8 +75,15 @@ func Plan(g Gate, clusters []Cluster, now time.Time) Decision {
 		finished := c.Observed == g.Target
 		begun := c.Started || (assigned && finished) // a cluster on the target has started
 
-		if assigned && !begun {
+		if c.Ring <= g.AllowedRing {
+			inGate++
+		}
+		switch {
+		case !assigned:
+		case !begun:
 			notStarted = append(notStarted, c)
+		default:
+			started = append(started, c)
 		}
 
 		switch {
@@ -83,6 +94,9 @@ func Plan(g Gate, clusters []Cluster, now time.Time) Decision {
 			}
 		case assigned && reachable && !unhealthy && finished:
 			d.Counts.Done++
+			if c.Ring <= g.AllowedRing {
+				doneInGate++
+			}
 		case assigned:
 			d.Counts.Upgrading++ // upgrading, silent, or unhealthy for less than FailAfter
 			inFlight++
@@ -100,13 +114,10 @@ func Plan(g Gate, clusters []Cluster, now time.Time) Decision {
 		}
 	}
 
+	d.RingDone = doneInGate > 0 && doneInGate+d.Counts.Parked == inGate
+
 	if g.Halted || d.Counts.Failed >= g.FailureBudget {
-		d.Halted = true
-		d.Reason = fmt.Sprintf("%d failed, budget %d", d.Counts.Failed, g.FailureBudget)
-		for _, c := range notStarted {
-			d.Withdraw = append(d.Withdraw, c.Name)
-		}
-		return d
+		return halt(d, g, notStarted, started)
 	}
 	if g.Frozen {
 		return d
@@ -121,6 +132,22 @@ func Plan(g Gate, clusters []Cluster, now time.Time) Decision {
 		}
 		d.Assign = append(d.Assign, c.Name)
 		inFlight++
+	}
+	return d
+}
+
+// halt stops the rollout: unstarted assignments are withdrawn, and with a
+// previous version set, started clusters go back to it.
+func halt(d Decision, g Gate, notStarted, started []Cluster) Decision {
+	d.Halted = true
+	d.Reason = fmt.Sprintf("%d failed, budget %d", d.Counts.Failed, g.FailureBudget)
+	for _, c := range notStarted {
+		d.Withdraw = append(d.Withdraw, c.Name)
+	}
+	if g.Previous != "" {
+		for _, c := range started {
+			d.Rollback = append(d.Rollback, c.Name)
+		}
 	}
 	return d
 }
