@@ -34,7 +34,7 @@ Nine cells mean nine Cluster API and nine Argo CD instances. Nobody should have 
 |---|---|
 | Start a rollout | A rollout definition merged in Git |
 | Halt or resume | One field on the rollout; halting also happens by itself on the failure budget |
-| Park or unpark a cluster | A label; unreachable clusters are parked automatically |
+| Park or unpark a cluster | A label. A cluster that is unreachable before it is assigned a version is parked automatically. One that goes silent after it was assigned is not parked: it blocks its ring until it reports again or an operator records an exception ([0007](0007-scenario.md)). |
 | Exception (skip a cluster, miss a deadline) | A record with an owner and an expiry |
 | Break-glass | Pause auto-correct on one cluster with an annotation that expires and alerts ([0003](0003-delivery-rollout-drift.md)) |
 | Decommission a cluster | Two-step reviewed change ([0002](0002-management-plane.md)) |
